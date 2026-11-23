@@ -41,7 +41,7 @@ const PULSO_PUBLIC_PROXY: Record<string, string> = {
   "/api/pulso/matches": `${PULSO_ORIGIN}/api/public/matches`,
   "/api/pulso/embeds": `${PULSO_ORIGIN}/api/public/embeds`,
 };
-const REIDOS_ORIGIN = "https://api.reidoscanais.my";
+const REIDOS_ORIGIN = "https://api.reidoscanais.im";
 const REIDOS_PROXY_PREFIX = "/api/reidos";
 const UPSTREAM_TIMEOUT_MS = 3500;
 const MAX_CACHE_ENTRIES = 256;
