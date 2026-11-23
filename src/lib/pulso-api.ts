@@ -17,7 +17,6 @@ import {
   normalizePulsoMatches,
   pulsoSlug,
 } from "@/lib/merge-catalog";
-import { supplementCazeMatches } from "@/lib/caze-broadcasts";
 import { isFlagLogo, PULSO_ORIGIN, resolvePulsoAsset } from "@/lib/pulso-assets";
 export interface PulsoMatch {
   id: number;
@@ -167,7 +166,7 @@ export async function fetchPulsoMatches(): Promise<PulsoMatch[]> {
     const match = readMatch(item);
     return match ? [match] : [];
   });
-  return supplementCazeMatches(normalizePulsoMatches(matches));
+  return normalizePulsoMatches(matches);
 }
 export function composeSports(
   reidosEvents: ApiSportEvent[],
