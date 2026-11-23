@@ -1,6 +1,15 @@
-import { fameScore, isWomensEvent, rememberWomensFixtures } from "@/lib/agenda-rank";
+import { isWomensEvent, rememberWomensFixtures } from "@/lib/agenda-rank";
 import { correctBrasileiraoEvent } from "@/lib/brasileirao";
-import type { ApiChannel, ApiEmbed, ApiSportEvent, ApiSportStatus, ApiTeam } from "@/lib/api";
+import {
+  eventChannelNames,
+  sanitizeChannel,
+  sanitizeEvent,
+  type ApiChannel,
+  type ApiEmbed,
+  type ApiSportEvent,
+  type ApiSportStatus,
+  type ApiTeam,
+} from "@/lib/api";
 import { isFlagLogo, pulsoLogoFile, resolvePulsoAsset } from "@/lib/pulso-assets";
 import { isPlaceholderLogo, type PulsoEmbedSource, type PulsoMatch } from "@/lib/pulso-api";
 import {
@@ -11,7 +20,7 @@ import {
   registerTeamLogosFromEvents,
   resolveTeamCrests,
 } from "@/lib/team-logos";
-import { curateUclEvent, isBogusPulsoMatchUrl } from "@/lib/ucl-fixtures";
+import { isBogusPulsoMatchUrl } from "@/lib/ucl-fixtures";
 export const PULSO_ID_PREFIX = "pulso-";
 const SAO_PAULO_OFFSET = "-03:00";
 export interface MergeSportResult {
@@ -60,50 +69,55 @@ export function mergeSportEvents(
   pulsoMatches: PulsoMatch[],
   options: MergeOptions = {},
 ): MergeSportResult {
-  registerTeamLogosFromEvents(reidosEvents);
+  const sourceEvents = (Array.isArray(reidosEvents) ? reidosEvents : []).flatMap((event) => {
+    const safe = sanitizeEvent(event);
+    return safe ? [safe] : [];
+  });
+  registerTeamLogosFromEvents(sourceEvents);
   const includeUnmatched = options.includeUnmatched !== false;
   const now = options.now ?? Date.now();
   const channels = options.channels ?? [];
   const channelArts = channelArtSet(channels);
-  const preparedReidos = reidosEvents.map((event) => ({
+  const preparedReidos = sourceEvents.map((event) => ({
     event,
     prepared: prepareEvent(event),
   }));
   const normalizedPulso = normalizePulsoMatches(pulsoMatches);
-  const available = resolveChannelCollisions(
-    reconcileMatchesWithReidos(
-      normalizedPulso.flatMap((match) => {
-        const prepared = prepareMatch(sanitizeMatchChannel(match));
-        return prepared ? [prepared] : [];
-      }),
-      preparedReidos,
-    ),
+  const available = reconcileMatchesWithReidos(
+    normalizedPulso.flatMap((match) => {
+        const prepared = prepareMatch(match);
+      return prepared ? [prepared] : [];
+    }),
     preparedReidos,
-    channels,
   );
   const consumed = new Set<number>();
   const absorbed = new Map<number, string>();
   const events = preparedReidos.map(({ event, prepared }) => {
-    const candidates = available.filter(
-      (match) => !consumed.has(match.source.id) && sameFixture(prepared, match),
-    );
-    const playable = candidates.filter((match) =>
-      isPlayable(match.source.channelTitle || "Player", match.source.url, "embed"),
-    );
-    const exact = playable.find((match) => match.pair === prepared.pair) ?? null;
-    const incomplete =
-      exact || playable.length > 0 ? null : findIncomplete(prepared, available, consumed);
-    const chosen = exact ?? playable[0] ?? incomplete;
-    const canPlay =
-      chosen != null &&
-      isPlayable(chosen.source.channelTitle || "Player", chosen.source.url, "embed");
-    if (!chosen || !canPlay) return presentEvent(event, null, channels, channelArts);
-    for (const match of candidates) consumed.add(match.source.id);
-    consumed.add(chosen.source.id);
-    const merged = applyPulso(event, chosen, now, absorbed, channels, channelArts);
-    for (const match of candidates) absorbed.set(match.source.id, merged.id);
-    absorbed.set(chosen.source.id, merged.id);
-    return merged;
+    try {
+      const candidates = available.filter(
+        (match) => !consumed.has(match.source.id) && sameFixture(prepared, match),
+      );
+      const playable = candidates.filter((match) =>
+        isPlayable(match.source.channelTitle || "Player", match.source.url, "embed"),
+      );
+      const exact = playable.find((match) => match.pair === prepared.pair) ?? null;
+      const incomplete =
+        exact || playable.length > 0 ? null : findIncomplete(prepared, available, consumed);
+      const chosen = exact ?? playable[0] ?? incomplete;
+      const canPlay =
+        chosen != null &&
+        isPlayable(chosen.source.channelTitle || "Player", chosen.source.url, "embed");
+      if (!chosen || !canPlay) return presentEvent(event, null, channels, channelArts);
+      for (const match of candidates) consumed.add(match.source.id);
+      consumed.add(chosen.source.id);
+      const merged = applyPulso(event, chosen, now, absorbed, channels, channelArts);
+      for (const match of candidates) absorbed.set(match.source.id, merged.id);
+      absorbed.set(chosen.source.id, merged.id);
+      return merged;
+    } catch (error) {
+      console.error(error);
+      return { ...event, embeds: [] };
+    }
   });
   if (!includeUnmatched) {
     return { events: publishEvents(events), absorbed };
@@ -116,19 +130,25 @@ export function mergeSportEvents(
     return !preparedEvents.some((prepared) => sameFixture(prepared, match));
   });
   for (const group of groupFixtures(pending)) {
-    const match = richestMatch(group);
-    const event = toPulsoEvent(match, now, channels, channelArts);
-    for (const item of group) {
-      consumed.add(item.source.id);
-      absorbed.set(item.source.id, event.id);
+    try {
+      const match = richestMatch(group);
+      const event = toPulsoEvent(match, now, channels, channelArts);
+      for (const item of group) {
+        consumed.add(item.source.id);
+        absorbed.set(item.source.id, event.id);
+      }
+      extras.push(event);
+    } catch (error) {
+      console.error(error);
     }
-    extras.push(event);
   }
   extras.sort((a, b) => a.start_timestamp - b.start_timestamp);
   return { events: publishEvents([...events, ...extras]), absorbed };
 }
 function publishEvents(events: ApiSportEvent[]): ApiSportEvent[] {
-  return withoutWomens(withoutDisneyOnly(events)).map(correctBrasileiraoEvent);
+  return withoutWomens(withoutDisneyOnly(events))
+    .map(correctBrasileiraoEvent)
+    .filter((event) => eventChannelNames(event).length > 0);
 }
 function withoutWomens(events: ApiSportEvent[]): ApiSportEvent[] {
   const hidden = events.filter((event) => isWomensEvent(event));
@@ -143,8 +163,13 @@ export function mergeChannelLists(
   const includeUnmatched = options.includeUnmatched !== false;
   const absorbed = new Map<string, string>();
   const extrasByKey = new Map<string, PulsoEmbedSource[]>();
-  const plainBases = plainChannelBases(pulsoEmbeds);
-  for (const embed of pulsoEmbeds) {
+  const catalog = Array.isArray(pulsoEmbeds) ? pulsoEmbeds : [];
+  const incoming = (Array.isArray(reidosChannels) ? reidosChannels : []).flatMap((channel) => {
+    const safe = sanitizeChannel(channel);
+    return safe ? [safe] : [];
+  });
+  const plainBases = plainChannelBases(catalog);
+  for (const embed of catalog) {
     if (!embed.active || !safeSlug(embed.slug)) continue;
     const title = effectiveEmbedTitle(embed);
     if (!isPlayable(title, embed.url, embed.type)) continue;
@@ -156,20 +181,24 @@ export function mergeChannelLists(
     else extrasByKey.set(key, [normalizedEmbed]);
   }
   const usedKeys = new Set<string>();
-  const channels = reidosChannels.map((channel) => {
-    const key = catalogGroupKey(channel.name, plainBases);
-    const extras = key && !usedKeys.has(key) ? extrasByKey.get(key) : undefined;
-    if (key && extras) {
-      usedKeys.add(key);
-      for (const extra of extras) absorbed.set(extra.slug, channel.id);
+  const channels = incoming.map((channel) => {
+    try {
+      const key = catalogGroupKey(channel.name, plainBases);
+      const extras = key && !usedKeys.has(key) ? extrasByKey.get(key) : undefined;
+      if (key && extras) {
+        usedKeys.add(key);
+        for (const extra of extras) absorbed.set(extra.slug, channel.id);
+      }
+      return {
+        ...channel,
+        embeds: presentChannelEmbeds(channel.name, channel.embeds, extras ?? []),
+      };
+    } catch (error) {
+      console.error(error);
+      return { ...channel, embeds: [] };
     }
-    return {
-      ...channel,
-      embeds: presentChannelEmbeds(channel.name, channel.embeds, extras ?? []),
-    };
   });
-  if (!includeUnmatched)
-    return { channels: labelRepeatedChannels(channels, pulsoEmbeds), absorbed };
+  if (!includeUnmatched) return { channels: labelRepeatedChannels(channels, catalog), absorbed };
   const unmatched: ApiChannel[] = [];
   for (const [key, group] of extrasByKey) {
     if (usedKeys.has(key)) continue;
@@ -179,21 +208,22 @@ export function mergeChannelLists(
     unmatched.push(channel);
   }
   unmatched.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-  return { channels: labelRepeatedChannels([...channels, ...unmatched], pulsoEmbeds), absorbed };
+  return { channels: labelRepeatedChannels([...channels, ...unmatched], catalog), absorbed };
 }
 function labelRepeatedChannels(list: ApiChannel[], catalog: PulsoEmbedSource[]): ApiChannel[] {
   const bases = plainChannelBases(catalog);
   const twinBases = getTwinBases(catalog, bases);
   return list.map((channel) => {
     const name = nameWithChannelId(channel.name, bases, twinBases);
-    const embeds = channel.embeds.map((embed) => {
-      const provider = nameWithChannelId(embed.provider, bases, twinBases);
-      if (provider === embed.provider) return embed;
+    const source = channel.embeds ?? [];
+    const embeds = source.map((embed) => {
+      const provider = nameWithChannelId(embed?.provider ?? "", bases, twinBases);
+      if (provider === embed?.provider) return embed;
       const next: ApiEmbed = { ...embed, provider };
-      if (/^Opção \d+$/.test(embed.quality)) next.quality = "";
+      if (/^Opção \d+$/.test(embed?.quality ?? "")) next.quality = "";
       return next;
     });
-    if (name === channel.name && embeds.every((embed, index) => embed === channel.embeds[index])) {
+    if (name === channel.name && embeds.every((embed, index) => embed === source[index])) {
       return channel;
     }
     return { ...channel, name, embeds };
@@ -290,12 +320,13 @@ function applyPulso(
     realPoster(match.source.match_image, posterTarget, match.source.thumbnail);
   absorbed.set(match.source.id, event.id);
   const isBogus = isBogusPulsoMatchUrl(match.pair, match.source.url);
+  const channelTitle = match.source.channelTitle.trim();
   return presentEvent(
     status === event.status && poster === event.poster ? event : { ...event, status, poster },
-    isBogus
+    isBogus || !channelTitle
       ? null
       : {
-          title: match.source.channelTitle || "Player",
+          title: channelTitle,
           url: match.source.url,
           allow: match.source.allow,
         },
@@ -320,7 +351,7 @@ function presentEvent(
       embeds: presentEventEmbeds(event.embeds, replacement, channels),
     }),
   );
-  return curateUclEvent(presented);
+  return presented;
 }
 function withTeamCrests(event: ApiSportEvent): ApiSportEvent {
   const names = eventTeamNames(event);
@@ -365,6 +396,7 @@ function toPulsoEvent(
   const away = match.source.away_team.trim();
   const slug = safeSlug(match.source.slug) ?? match.source.slug;
   const title = match.source.title.trim() || `${home} x ${away}`;
+  const channelTitle = match.source.channelTitle.trim();
   return {
     id: pulsoId(slug),
     title,
@@ -382,11 +414,13 @@ function toPulsoEvent(
     popular: false,
     embeds: presentEventEmbeds(
       [],
-      {
-        title: match.source.channelTitle || "Player",
-        url: match.source.url,
-        allow: match.source.allow,
-      },
+      channelTitle
+        ? {
+            title: channelTitle,
+            url: match.source.url,
+            allow: match.source.allow,
+          }
+        : null,
       channels,
     ),
   };
@@ -476,13 +510,13 @@ function presentChannelEmbeds(
   for (const extra of replacements) {
     push(rawEmbed(extra.title || channelName, extra.url, extra.allow));
   }
-  for (const embed of embeds) {
-    push(rawEmbed(embed.provider || channelName, embed.embed_url, embed.allow ?? ""));
+  for (const embed of embeds ?? []) {
+    push(rawEmbed(embed?.provider || channelName, embed?.embed_url, embed?.allow ?? ""));
   }
   return numberOptions(preferPremiumServers(ordered));
 }
 function presentEventEmbeds(
-  embeds: ApiEmbed[],
+  embeds: ApiEmbed[] | null | undefined,
   replacement: {
     title: string;
     url: string;
@@ -490,6 +524,12 @@ function presentEventEmbeds(
   } | null,
   channels: PulsoEmbedSource[] = [],
 ): ApiEmbed[] {
+  const gradedChannels = new Set(
+    (embeds ?? [])
+      .map((embed) => channelGroupKey(embed?.provider ?? ""))
+      .filter((key) => key.length > 0),
+  );
+  const hadSourceChannels = gradedChannels.size > 0;
   const groups: {
     name: string;
     embeds: ApiEmbed[];
@@ -505,23 +545,36 @@ function presentEventEmbeds(
     groups.push(slot);
     return slot;
   };
-  for (const embed of embeds) {
-    const name = baseProvider(embed.provider);
+  for (const embed of embeds ?? []) {
+    if (!embed?.embed_url) continue;
+    const provider = embed.provider?.trim() || "Player";
+    const safe = provider === embed.provider ? embed : { ...embed, provider };
+    const name = baseProvider(provider);
     if (!name) continue;
     const slot = ensure(name);
-    if (!slot || slot.embeds.some((item) => item.embed_url === embed.embed_url)) continue;
-    slot.embeds.push(embed);
+    if (!slot || slot.embeds.some((item) => item.embed_url === safe.embed_url)) continue;
+    slot.embeds.push(safe);
   }
   if (replacement && replacement.url) {
-    const target =
-      pickReplacementGroup(groups, hadAlternative, replacement.title) ?? ensure(replacement.title);
-    const named = target?.name || replacement.title;
-    const provider = /(?:youtube\.com|youtu\.be)/i.test(replacement.url)
-      ? `${named} [YouTube]`
-      : named;
-    const extra = rawEmbed(provider, replacement.url, replacement.allow);
-    if (target && !target.embeds.some((item) => item.embed_url === extra.embed_url)) {
-      target.embeds.unshift(extra);
+    const matched =
+      pickReplacementGroup(groups, hadAlternative, replacement.title) ??
+      groupByChannelKey(groups, replacement.title);
+    const target = matched ?? ensure(replacement.title);
+    if (target) {
+      const named = target.name || replacement.title;
+      const provider = /(?:youtube\.com|youtu\.be)/i.test(replacement.url)
+        ? `${named} [YouTube]`
+        : named;
+      const extra = rawEmbed(provider, replacement.url, replacement.allow);
+      if (!target.embeds.some((item) => item.embed_url === extra.embed_url)) {
+        target.embeds.unshift(extra);
+      }
+      if (hadSourceChannels) {
+        for (const label of [replacement.title, provider, named]) {
+          const key = channelGroupKey(label);
+          if (key) gradedChannels.add(key);
+        }
+      }
     }
   }
   addCatalogFeeds(groups, channels);
@@ -529,7 +582,7 @@ function presentEventEmbeds(
     return slot.embeds.map((embed) => {
       const isAlt = isAlternative(embed.provider);
       const tagged = /\[[^\]]+\]/.test(embed.provider);
-      const own = embed.provider.trim();
+      const own = embed.provider?.trim() || slot.name;
       const title = tagged
         ? own
         : isAlt
@@ -540,7 +593,9 @@ function presentEventEmbeds(
       return rawEmbed(title, embed.embed_url, embed.allow ?? "");
     });
   });
-  return numberOptions(preferPremiumServers(ordered));
+  const presented = numberOptions(preferPremiumServers(ordered));
+  if (!hadSourceChannels) return presented;
+  return presented.filter((embed) => gradedChannels.has(channelGroupKey(embed.provider)));
 }
 function catalogGroupKey(name: string, plainBases: Set<string>): string {
   const key = channelGroupKey(name);
@@ -574,12 +629,13 @@ function identifiedChannelTitle(title: string): string {
   const named = `${stem} 1`;
   return tag ? `${named} [${tag}]` : named;
 }
-function splitChannelTag(title: string): {
+function splitChannelTag(title: string | null | undefined): {
   stem: string;
   tag: string | null;
 } {
-  const match = /^(.*?)(?:\s*\[([^\]]+)\])\s*$/.exec(title.trim());
-  if (!match?.[1]) return { stem: title.trim(), tag: null };
+  const raw = (title ?? "").trim();
+  const match = /^(.*?)(?:\s*\[([^\]]+)\])\s*$/.exec(raw);
+  if (!match?.[1]) return { stem: raw, tag: null };
   return { stem: match[1].trim(), tag: match[2]?.trim() || null };
 }
 function addCatalogFeeds(
@@ -590,14 +646,13 @@ function addCatalogFeeds(
   channels: PulsoEmbedSource[],
 ) {
   if (groups.length === 0 || channels.length === 0) return;
-  const plainBases = plainChannelBases(channels);
   for (const slot of groups) {
-    const wanted = catalogGroupKey(slot.name, plainBases);
+    const wanted = channelGroupKey(slot.name);
     if (!wanted) continue;
     for (const channel of channels) {
       const title = effectiveEmbedTitle(channel);
       if (!channel.active || !isPlayable(title, channel.url, channel.type)) continue;
-      if (catalogGroupKey(title, plainBases) !== wanted) continue;
+      if (channelGroupKey(title) !== wanted) continue;
       const extra = rawEmbed(title || slot.name, channel.url, channel.allow);
       if (slot.embeds.some((item) => item.embed_url === extra.embed_url)) continue;
       slot.embeds.push(extra);
@@ -645,6 +700,20 @@ function pickReplacementGroup(
   const onlyAlternative = groups.filter((slot) => hadAlternative.has(canonicalChannel(slot.name)));
   return onlyAlternative.length === 1 ? (onlyAlternative[0] ?? null) : null;
 }
+function groupByChannelKey(
+  groups: {
+    name: string;
+    embeds: ApiEmbed[];
+  }[],
+  title: string,
+): {
+  name: string;
+  embeds: ApiEmbed[];
+} | null {
+  const wanted = channelGroupKey(title);
+  if (!wanted) return null;
+  return groups.find((slot) => channelGroupKey(slot.name) === wanted) ?? null;
+}
 function spliceReplacement(
   embeds: ApiEmbed[],
   replaces: (embed: ApiEmbed) => boolean,
@@ -678,7 +747,9 @@ function numberOptions(embeds: ApiEmbed[]): ApiEmbed[] {
   return embeds.map((embed, index) => {
     const next: ApiEmbed = {
       provider: embed.provider,
-      quality: nameCarriesChannelId(embed.provider) ? embed.quality.trim() : `Opção ${index + 1}`,
+      quality: nameCarriesChannelId(embed.provider)
+        ? (embed.quality ?? "").trim()
+        : `Opção ${index + 1}`,
       embed_url: embed.embed_url,
     };
     const policy = embed.allow?.trim();
@@ -691,13 +762,17 @@ function nameCarriesChannelId(provider: string): boolean {
   if (tag) return true;
   return /\s\d+$/.test(normalizeLabel(stem));
 }
-function rawEmbed(title: string, url: string, allow: string): ApiEmbed {
+function rawEmbed(
+  title: string | null | undefined,
+  url: string | null | undefined,
+  allow: string | null | undefined,
+): ApiEmbed {
   const embed: ApiEmbed = {
-    provider: title.trim() || "Player",
+    provider: (title ?? "").trim() || "Player",
     quality: "",
-    embed_url: url,
+    embed_url: (url ?? "").trim(),
   };
-  const policy = allow.trim();
+  const policy = (allow ?? "").trim();
   if (policy) embed.allow = policy;
   return embed;
 }
@@ -710,8 +785,8 @@ function pushUnique(target: ApiEmbed[], extras: ApiEmbed[]) {
 function isAlternative(provider: string): boolean {
   return /alternativo/i.test(provider);
 }
-function baseProvider(provider: string): string {
-  return provider
+function baseProvider(provider: string | null | undefined): string {
+  return (provider ?? "")
     .replace(/\s*\(alternativo\)\s*/gi, " ")
     .replace(/\s*·\s*[^[\]]+$/i, " ")
     .replace(/\s+/g, " ")
@@ -807,485 +882,6 @@ function reconcileMatchesWithReidos(
     };
   });
 }
-const COLLISION_WINDOW_SECONDS = 2 * 60 * 60;
-interface BroadcastChannelTarget {
-  key: string;
-  title: string;
-  url: string;
-}
-const CAZE_EURO_POOL: readonly BroadcastChannelTarget[] = [
-  {
-    key: "cazetv",
-    title: "CazéTV 1",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=cazetv1",
-  },
-  {
-    key: "cazetv 2",
-    title: "CazéTV 2",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=cazetv2",
-  },
-  {
-    key: "cazetv 3",
-    title: "CazéTV 3",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=cazetv3",
-  },
-  {
-    key: "bandsports",
-    title: "Band Sports",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=bandsports",
-  },
-  {
-    key: "espn",
-    title: "ESPN",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=espn",
-  },
-  {
-    key: "espn 2",
-    title: "ESPN 2",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=espn2",
-  },
-  {
-    key: "espn 3",
-    title: "ESPN 3",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=espn3",
-  },
-  {
-    key: "espn 4",
-    title: "ESPN 4",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=espn4",
-  },
-  {
-    key: "espn 5",
-    title: "ESPN 5",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=espn5-2",
-  },
-  {
-    key: "espn 6",
-    title: "ESPN 6",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=espn6-2",
-  },
-  {
-    key: "xsports",
-    title: "XSports",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=xsports",
-  },
-  {
-    key: "sportynet plus 1",
-    title: "SportyNet+ 1",
-    url: "https://rdcanais.net/sportynetplus",
-  },
-  {
-    key: "sportynet plus 2",
-    title: "SportyNet+ 2",
-    url: "https://rdcanais.net/sportynetplus2",
-  },
-  {
-    key: "sportynet plus 3",
-    title: "SportyNet+ 3",
-    url: "https://rdcanais.net/sportynetplus3",
-  },
-];
-const MAX_TNT_POOL: readonly BroadcastChannelTarget[] = [
-  {
-    key: "hbo max 1",
-    title: "HBO Max 1",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=max1",
-  },
-  {
-    key: "tnt",
-    title: "TNT",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=tnt",
-  },
-  {
-    key: "space",
-    title: "Space",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=space",
-  },
-  {
-    key: "hbo max 2",
-    title: "HBO Max 2",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=max2",
-  },
-  {
-    key: "hbo max 3",
-    title: "HBO Max 3",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=max3",
-  },
-  {
-    key: "hbo max 4",
-    title: "HBO Max 4",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=max4",
-  },
-  {
-    key: "hbo max 5",
-    title: "HBO Max 5",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=max5",
-  },
-  {
-    key: "sbt",
-    title: "SBT",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=sbt",
-  },
-];
-const PREMIERE_SPORTV_POOL: readonly BroadcastChannelTarget[] = [
-  {
-    key: "premiere",
-    title: "Premiere",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere",
-  },
-  {
-    key: "premiere 2",
-    title: "Premiere 2",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere2",
-  },
-  {
-    key: "premiere 3",
-    title: "Premiere 3",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere3",
-  },
-  {
-    key: "premiere 4",
-    title: "Premiere 4",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere4",
-  },
-  {
-    key: "premiere 5",
-    title: "Premiere 5",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere5",
-  },
-  {
-    key: "premiere 6",
-    title: "Premiere 6",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere6",
-  },
-  {
-    key: "premiere 7",
-    title: "Premiere 7",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere7",
-  },
-  {
-    key: "premiere 8",
-    title: "Premiere 8",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=premiere8",
-  },
-  {
-    key: "sportv",
-    title: "SporTV",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=sportv",
-  },
-  {
-    key: "sportv 2",
-    title: "SporTV 2",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=sportv2",
-  },
-  {
-    key: "sportv 3",
-    title: "SporTV 3",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=sportv3",
-  },
-];
-const SPORTV_POOL: readonly BroadcastChannelTarget[] = [
-  ...PREMIERE_SPORTV_POOL.slice(8),
-  ...PREMIERE_SPORTV_POOL.slice(0, 8),
-];
-const PRIME_VIDEO_POOL: readonly BroadcastChannelTarget[] = [
-  {
-    key: "prime video 1",
-    title: "Prime Video 1",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=primevideo1",
-  },
-  {
-    key: "prime video 2",
-    title: "Prime Video 2",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=primevideo2",
-  },
-  {
-    key: "prime video 3",
-    title: "Prime Video 3",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=primevideo3",
-  },
-  {
-    key: "prime video 4",
-    title: "Prime Video 4",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=primevideo4",
-  },
-  ...PREMIERE_SPORTV_POOL,
-];
-const PARAMOUNT_ESPN_POOL: readonly BroadcastChannelTarget[] = [
-  {
-    key: "paramount plus",
-    title: "Paramount+ 1",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=paramount1",
-  },
-  {
-    key: "paramount plus 2",
-    title: "Paramount+ 2",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=paramount2",
-  },
-  {
-    key: "paramount plus 3",
-    title: "Paramount+ 3",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=paramount3",
-  },
-  {
-    key: "paramount plus 4",
-    title: "Paramount+ 4",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=paramount4",
-  },
-  ...CAZE_EURO_POOL.slice(4, 10),
-];
-const ESPN_POOL: readonly BroadcastChannelTarget[] = [
-  ...CAZE_EURO_POOL.slice(4, 10),
-  ...CAZE_EURO_POOL.slice(0, 4),
-  ...PARAMOUNT_ESPN_POOL.slice(0, 4),
-];
-const SPORTYNET_POOL: readonly BroadcastChannelTarget[] = [
-  {
-    key: "sportynet",
-    title: "SportyNet",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=sportynet",
-  },
-  ...CAZE_EURO_POOL.slice(11),
-  {
-    key: "xsports",
-    title: "XSports",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=xsports",
-  },
-  {
-    key: "nsports",
-    title: "NSports",
-    url: "https://meuplayeronlinehd.com/myplay/watch.html?id=nsports",
-  },
-];
-function sanitizeMatchChannel(match: PulsoMatch): PulsoMatch {
-  const category = inferCategory(`${match.competition} ${match.title}`);
-  if (
-    category !== "MMA" &&
-    /\bcombate\b/i.test(match.channelTitle) &&
-    /\bprime\s*video\b/i.test(match.channelTitle)
-  ) {
-    return {
-      ...match,
-      channelTitle: "Prime Video 1",
-      url: "https://meuplayeronlinehd.com/myplay/watch.html?id=primevideo1",
-    };
-  }
-  return match;
-}
-function selectBroadcastPool(
-  match: PreparedMatch,
-  baseChannelKey: string,
-): readonly BroadcastChannelTarget[] {
-  const comp = normalizeLabel(match.source.competition);
-  if (
-    /champions league|liga dos campeoes|paulistao/.test(comp) ||
-    /^(hbo max|max|tnt|space)\b/.test(baseChannelKey)
-  ) {
-    return MAX_TNT_POOL;
-  }
-  if (
-    /europa league|liga europa|conference league/.test(comp) ||
-    /^cazetv\b|^bandsports\b/.test(baseChannelKey)
-  ) {
-    return CAZE_EURO_POOL;
-  }
-  if (/libertadores|sul americana|sudamericana/.test(comp) || /^paramount\b/.test(baseChannelKey)) {
-    return PARAMOUNT_ESPN_POOL;
-  }
-  if (/^prime video\b/.test(baseChannelKey)) {
-    return PRIME_VIDEO_POOL;
-  }
-  if (/^sportv\b/.test(baseChannelKey)) {
-    return SPORTV_POOL;
-  }
-  if (
-    /brasileir|copa do brasil|serie a\b|serie b\b|carioca|mineiro|gaucho/.test(comp) ||
-    /^premiere\b/.test(baseChannelKey)
-  ) {
-    return PREMIERE_SPORTV_POOL;
-  }
-  if (/^espn\b/.test(baseChannelKey)) {
-    return ESPN_POOL;
-  }
-  if (/^sportynet\b|^xsports\b|^nsports\b/.test(baseChannelKey)) {
-    return SPORTYNET_POOL;
-  }
-  return [...CAZE_EURO_POOL, ...PREMIERE_SPORTV_POOL, ...MAX_TNT_POOL];
-}
-function fixturePriority(match: PreparedMatch): number {
-  const home = match.source.home_team.trim();
-  const away = match.source.away_team.trim();
-  const title = match.source.title.trim() || `${home} x ${away}`;
-  return fameScore({
-    id: String(match.source.id),
-    title,
-    description: null,
-    poster: null,
-    category: inferCategory(`${match.source.competition} ${title}`),
-    competition: match.source.competition || "Futebol",
-    teams: {
-      home: { name: home, logo: "" },
-      away: { name: away, logo: "" },
-    },
-    start_time: match.source.kickoff_at,
-    start_timestamp: match.unix,
-    status: "upcoming",
-    popular: false,
-    embeds: [],
-  });
-}
-function resolveChannelCollisions(
-  matches: PreparedMatch[],
-  reidos: { event: ApiSportEvent; prepared: PreparedEvent }[],
-  _channels: PulsoEmbedSource[],
-): PreparedMatch[] {
-  if (matches.length <= 1) return matches;
-  interface FixtureSlot {
-    group: PreparedMatch[];
-    rep: PreparedMatch;
-    baseKey: string;
-    priority: number;
-  }
-  const grouped = groupFixtures(matches);
-  const fixtures: FixtureSlot[] = grouped.map((group) => {
-    const rep = richestMatch(group);
-    const baseKey = channelGroupKey(rep.source.channelTitle || "Player");
-    return {
-      group,
-      rep,
-      baseKey,
-      priority: fixturePriority(rep),
-    };
-  });
-  const occupied = new Map<string, number[]>();
-  const isOccupied = (key: string, unix: number): boolean => {
-    const times = occupied.get(key);
-    return times != null && times.some((t) => Math.abs(t - unix) < COLLISION_WINDOW_SECONDS);
-  };
-  const claimChannel = (key: string, unix: number): void => {
-    if (!key || unix <= 0) return;
-    const times = occupied.get(key);
-    if (times) times.push(unix);
-    else occupied.set(key, [unix]);
-  };
-  for (const { event, prepared } of reidos) {
-    if (event.start_timestamp <= 0) continue;
-    if (fixtures.some((f) => sameFixture(prepared, f.rep))) continue;
-    for (const embed of event.embeds) {
-      const key = channelGroupKey(embed.provider);
-      if (key) claimChannel(key, event.start_timestamp);
-    }
-  }
-  const byBaseKey = new Map<string, FixtureSlot[]>();
-  for (const fixture of fixtures) {
-    if (!fixture.baseKey || fixture.rep.unix <= 0) continue;
-    if (!isPlayable(fixture.rep.source.channelTitle || "Player", fixture.rep.source.url, "embed")) {
-      continue;
-    }
-    const list = byBaseKey.get(fixture.baseKey);
-    if (list) list.push(fixture);
-    else byBaseKey.set(fixture.baseKey, [fixture]);
-  }
-  const clusters: { baseKey: string; items: FixtureSlot[] }[] = [];
-  for (const [baseKey, list] of byBaseKey) {
-    const sorted = [...list].sort(
-      (a, b) => a.rep.unix - b.rep.unix || a.rep.source.id - b.rep.source.id,
-    );
-    let current: FixtureSlot[] = [];
-    for (const item of sorted) {
-      const first = current[0];
-      if (!first || item.rep.unix - first.rep.unix < COLLISION_WINDOW_SECONDS) {
-        current.push(item);
-      } else {
-        clusters.push({ baseKey, items: current });
-        current = [item];
-      }
-    }
-    if (current.length > 0) clusters.push({ baseKey, items: current });
-  }
-  const assignments = new Map<
-    number,
-    {
-      channelTitle: string;
-      url: string;
-    }
-  >();
-  const nonCollidingSingles = new Set<FixtureSlot>();
-  for (const cluster of clusters) {
-    if (cluster.items.length === 1) {
-      const only = cluster.items[0]!;
-      if (!isOccupied(cluster.baseKey, only.rep.unix)) {
-        claimChannel(cluster.baseKey, only.rep.unix);
-        nonCollidingSingles.add(only);
-        if (
-          cluster.baseKey === "cazetv" &&
-          /^caz[eé]\s*tv(?:\s*\[[^\]]+\])?$/i.test(only.rep.source.channelTitle)
-        ) {
-          for (const item of only.group) {
-            assignments.set(item.source.id, {
-              channelTitle: "CazéTV 1",
-              url: only.rep.source.url,
-            });
-          }
-        }
-      }
-    }
-  }
-  for (const cluster of clusters) {
-    if (cluster.items.length === 1 && nonCollidingSingles.has(cluster.items[0]!)) {
-      continue;
-    }
-    const byComp = new Map<string, FixtureSlot[]>();
-    for (const item of cluster.items) {
-      const compKey = normalizeLabel(item.rep.source.competition || "futebol");
-      const group = byComp.get(compKey);
-      if (group) group.push(item);
-      else byComp.set(compKey, [item]);
-    }
-    const compBuckets = [...byComp.values()].map((bucket) =>
-      bucket.sort((a, b) => b.priority - a.priority || a.rep.source.id - b.rep.source.id),
-    );
-    compBuckets.sort(
-      (a, b) =>
-        (b[0]?.priority ?? 0) - (a[0]?.priority ?? 0) ||
-        (a[0]?.rep.source.id ?? 0) - (b[0]?.rep.source.id ?? 0),
-    );
-    const ordered: FixtureSlot[] = [];
-    const maxLen = Math.max(0, ...compBuckets.map((b) => b.length));
-    for (let i = 0; i < maxLen; i++) {
-      for (const bucket of compBuckets) {
-        const slot = bucket[i];
-        if (slot) ordered.push(slot);
-      }
-    }
-    for (let idx = 0; idx < ordered.length; idx++) {
-      const slot = ordered[idx]!;
-      const pool = selectBroadcastPool(slot.rep, cluster.baseKey);
-      const chosen =
-        pool.find((target) => !isOccupied(target.key, slot.rep.unix)) ?? pool[idx % pool.length]!;
-      claimChannel(chosen.key, slot.rep.unix);
-      for (const item of slot.group) {
-        assignments.set(item.source.id, {
-          channelTitle: chosen.title,
-          url: chosen.url,
-        });
-      }
-    }
-  }
-  if (assignments.size === 0) return matches;
-  return matches.map((match) => {
-    const assigned = assignments.get(match.source.id);
-    if (!assigned) return match;
-    return {
-      ...match,
-      source: {
-        ...match.source,
-        channelTitle: assigned.channelTitle,
-        url: assigned.url,
-      },
-    };
-  });
-}
 function inferCategory(text: string): string {
   const value = text
     .normalize("NFD")
@@ -1306,9 +902,11 @@ function withInferredCategory(event: ApiSportEvent): ApiSportEvent {
 }
 function withoutDisneyOnly(events: ApiSportEvent[]): ApiSportEvent[] {
   return events.filter((event) => {
-    if (event.embeds.length === 0) return true;
-    return !event.embeds.every(
-      (embed) => /disney/i.test(baseProvider(embed.provider)) || /disney/i.test(embed.embed_url),
+    const embeds = event.embeds ?? [];
+    if (embeds.length === 0) return true;
+    return !embeds.every(
+      (embed) =>
+        /disney/i.test(baseProvider(embed?.provider)) || /disney/i.test(embed?.embed_url ?? ""),
     );
   });
 }
@@ -1319,7 +917,7 @@ function eventTeamNames(event: ApiSportEvent): {
   const home = event.teams?.home.name?.trim() ?? "";
   const away = event.teams?.away.name?.trim() ?? "";
   if (home && away) return { home, away };
-  const parts = event.title.split(/\s+x\s+/i);
+  const parts = (event.title ?? "").split(/\s+x\s+/i);
   const titleHome = parts[0]?.trim() ?? "";
   const titleAway = parts[1]?.trim() ?? "";
   if (!titleHome || !titleAway || parts.length !== 2) return null;
@@ -1477,8 +1075,8 @@ function canonicalChannel(name: string): string {
 export function channelGroupKey(name: string): string {
   return canonicalChannel(splitChannelTag(baseProvider(name)).stem);
 }
-function normalizeLabel(value: string): string {
-  return value
+function normalizeLabel(value: string | null | undefined): string {
+  return (value ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("pt-BR")
@@ -1488,11 +1086,11 @@ function normalizeLabel(value: string): string {
     .trim()
     .replace(/\s+/g, " ");
 }
-function parseKickoff(kickoff: string): {
+function parseKickoff(kickoff: string | null | undefined): {
   day: string;
   unix: number;
 } | null {
-  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(kickoff.trim());
+  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec((kickoff ?? "").trim());
   if (!match) return null;
   const day = match[1];
   const hours = match[2];
@@ -1541,8 +1139,8 @@ function saoPauloDay(unixSeconds: number): string {
   if (!year || !month || !day) return "";
   return `${year}-${month}-${day}`;
 }
-function safeSlug(slug: string): string | null {
-  const trimmed = slug.trim();
+function safeSlug(slug: string | null | undefined): string | null {
+  const trimmed = (slug ?? "").trim();
   return /^[a-z0-9-]+$/i.test(trimmed) ? trimmed : null;
 }
 function isPlayable(title: string, url: string, type: string): boolean {
