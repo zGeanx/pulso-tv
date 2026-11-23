@@ -200,7 +200,9 @@ function renumberOptions(embeds: ApiEmbed[]): ApiEmbed[] {
     const policy = embed.allow?.trim();
     const next: ApiEmbed = {
       provider: embed.provider,
-      quality: nameCarriesChannelId(embed.provider) ? embed.quality.trim() : `Opção ${index + 1}`,
+      quality: nameCarriesChannelId(embed.provider)
+        ? (embed.quality ?? "").trim()
+        : `Opção ${index + 1}`,
       embed_url: embed.embed_url,
     };
     if (policy) next.allow = policy;
@@ -215,7 +217,7 @@ export function curateUclEvent(event: ApiSportEvent): ApiSportEvent {
   const config = UCL_FIXTURES[pair];
   const primaryChannel = config?.primaryChannel || "Max";
   const isPsgBarca = pair === "barcelona|psg";
-  const validEmbeds = event.embeds.filter((embed) => {
+  const validEmbeds = (event.embeds ?? []).filter((embed) => {
     if (isPsgBarca) return true;
     return !/(?:\/|=)max1(?:[^\d]|$)/i.test(embed.embed_url);
   });
