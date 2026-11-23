@@ -222,7 +222,7 @@ function ChannelWatchPage() {
             <div className={theaterMode ? "w-full" : "min-w-0 lg:col-span-8"}>
               <WatchPlayer
                 title={channel.name}
-                embeds={channel.embeds}
+                embeds={channel.embeds ?? []}
                 theaterMode={theaterMode}
                 onToggleTheater={() => setTheaterMode((prev) => !prev)}
               />

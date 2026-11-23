@@ -124,11 +124,11 @@ function EventDetailsPanel({
             ) : null}
           </dd>
         </div>
-        {event.embeds.length > 0 && (
+        {(event.embeds ?? []).length > 0 && (
           <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 py-2.5">
             <dt className="text-muted-foreground">Sinais</dt>
             <dd>
-              {event.embeds.map((embed) => (
+              {(event.embeds ?? []).map((embed) => (
                 <p key={embed.embed_url} className="text-xs text-muted-foreground">
                   {embed.quality ? `${embed.provider} · ${embed.quality}` : embed.provider}
                 </p>
@@ -235,7 +235,7 @@ function EventWatchPage() {
             <div className={theaterMode ? "w-full" : "min-w-0 lg:col-span-8"}>
               <WatchPlayer
                 title={event.title}
-                embeds={event.embeds}
+                embeds={event.embeds ?? []}
                 theaterMode={theaterMode}
                 onToggleTheater={() => setTheaterMode((prev) => !prev)}
               />

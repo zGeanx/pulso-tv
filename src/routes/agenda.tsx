@@ -253,7 +253,7 @@ function AgendaPage() {
             const isLive = effectiveStatus === "live";
             const time = formatEventTime(event);
             const day = formatEventDay(event);
-            const hasEmbeds = event.embeds.length > 0;
+            const hasEmbeds = (event.embeds ?? []).length > 0;
             const showDay = day && day !== "Hoje";
             const divider = formatAgendaDay(event);
             const previous = filtered[index - 1];

@@ -77,7 +77,7 @@ function pickHero(
   channels: ApiChannel[],
 ): ApiSportEvent | ApiChannel | undefined {
   const activeEvents = headlineEvents(events).filter((event) => !isEventFinished(event));
-  const withPlayer = activeEvents.filter((event) => event.embeds.length > 0);
+  const withPlayer = activeEvents.filter((event) => (event.embeds ?? []).length > 0);
   const pool = withPlayer.length > 0 ? withPlayer : activeEvents;
   const now = Date.now() / 1000;
   const nearest = (items: ApiSportEvent[]) =>
@@ -88,7 +88,7 @@ function pickHero(
   if (live[0]) return live[0];
   const upcoming = nearest(pool.filter((event) => getEventEffectiveStatus(event) === "upcoming"));
   if (upcoming[0]) return upcoming[0];
-  return channels.find((channel) => channel.embeds.length > 0) ?? channels[0];
+  return channels.find((channel) => (channel.embeds ?? []).length > 0) ?? channels[0];
 }
 function heroKicker(hero: ApiSportEvent | ApiChannel | undefined): string {
   if (!hero || !isSportEvent(hero)) return "Transmissão em destaque";
@@ -115,7 +115,7 @@ function HeroSection({ hero }: HeroSectionProps) {
     const event = hero;
     const effectiveStatus = getEventEffectiveStatus(event);
     const isLive = effectiveStatus === "live";
-    const hasEmbeds = event.embeds.length > 0;
+    const hasEmbeds = (event.embeds ?? []).length > 0;
     const description = event.description ? stripMarkdown(event.description) : null;
     return (
       <section className="border-b border-border">

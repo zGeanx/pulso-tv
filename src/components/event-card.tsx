@@ -71,7 +71,7 @@ export function EventCard({ event, className }: { event: ApiSportEvent; classNam
             )}
           </div>
 
-          {event.embeds.length > 0 && (
+          {(event.embeds ?? []).length > 0 && (
             <span className="absolute bottom-3 right-3 z-20 inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-md transition-[opacity,transform] duration-200 opacity-100 sm:opacity-0 sm:scale-90 sm:group-hover:opacity-100 sm:group-hover:scale-100">
               <Play className="size-4 fill-current" aria-hidden="true" />
             </span>
