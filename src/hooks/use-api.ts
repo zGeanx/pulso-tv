@@ -5,6 +5,8 @@ import {
   fetchChannels,
   fetchSports,
   labelFromSlug,
+  sanitizeChannel,
+  sanitizeEvent,
   REIDOS_ORIGIN,
   type ApiCategory,
   type ApiChannel,
@@ -201,9 +203,22 @@ function getMemoizedMergedChannels(
   ) {
     return lastChannelsMemo.result;
   }
-  const result = mergeChannelLists(reidos, embeds);
-  lastChannelsMemo = { reidos, embeds, result };
-  return result;
+  try {
+    const result = mergeChannelLists(reidos, embeds);
+    lastChannelsMemo = { reidos, embeds, result };
+    return result;
+  } catch (error) {
+    console.error(error);
+    const result: MergeChannelResult = {
+      channels: reidos.flatMap((channel) => {
+        const safe = sanitizeChannel(channel);
+        return safe ? [safe] : [];
+      }),
+      absorbed: new Map(),
+    };
+    lastChannelsMemo = { reidos, embeds, result };
+    return result;
+  }
 }
 type MergedSportsBundle = ReturnType<typeof composeSportsWithAbsorbed>;
 let lastSportsMemo: {
@@ -225,16 +240,33 @@ function getMemoizedMergedSports(
   ) {
     return lastSportsMemo.result;
   }
-  const result = composeSportsWithAbsorbed(reidos, matches, embeds);
-  lastSportsMemo = { reidos, matches, embeds, result };
-  return result;
+  try {
+    const result = composeSportsWithAbsorbed(reidos, matches, embeds);
+    lastSportsMemo = { reidos, matches, embeds, result };
+    return result;
+  } catch (error) {
+    console.error(error);
+    const result: MergedSportsBundle = {
+      events: reidos.flatMap((event) => {
+        const safe = sanitizeEvent(event);
+        return safe ? [safe] : [];
+      }),
+      absorbed: new Map(),
+      slugToId: new Map(),
+    };
+    lastSportsMemo = { reidos, matches, embeds, result };
+    return result;
+  }
 }
 export function useChannels() {
   const embeds = usePulsoEmbeds();
   const reidos = useReidosChannels();
   const result = useMemo(() => {
     if (!embeds.data && !reidos.data) return undefined;
-    return getMemoizedMergedChannels(reidos.data ?? EMPTY_CHANNELS, embeds.data ?? EMPTY_EMBEDS);
+    return getMemoizedMergedChannels(
+      Array.isArray(reidos.data) ? reidos.data : EMPTY_CHANNELS,
+      Array.isArray(embeds.data) ? embeds.data : EMPTY_EMBEDS,
+    );
   }, [embeds.data, reidos.data]);
   const failed = embeds.isError && reidos.isError;
   const isComplete = !embeds.isPending && !reidos.isPending;
@@ -342,9 +374,9 @@ export function useSports(params: SportsParams = {}) {
   const baseResult = useMemo(() => {
     if (!matches.data && !reidos.data) return undefined;
     return getMemoizedMergedSports(
-      reidos.data ?? EMPTY_SPORTS,
-      matches.data ?? EMPTY_MATCHES,
-      embeds.data ?? EMPTY_EMBEDS,
+      Array.isArray(reidos.data) ? reidos.data : EMPTY_SPORTS,
+      Array.isArray(matches.data) ? matches.data : EMPTY_MATCHES,
+      Array.isArray(embeds.data) ? embeds.data : EMPTY_EMBEDS,
     );
   }, [matches.data, embeds.data, reidos.data]);
   const events = useMemo(() => {
