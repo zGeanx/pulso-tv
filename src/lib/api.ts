@@ -1,5 +1,5 @@
 import { fameScore, headlineEvents } from "@/lib/agenda-rank";
-export const REIDOS_ORIGIN = "https://api.reidoscanais.my";
+export const REIDOS_ORIGIN = "https://api.reidoscanais.im";
 const REIDOS_PROXY_PREFIX = "/api/reidos";
 const REIDOS_TIMEOUT_MS = 3500;
 function reidosUrl(path: string): string {
@@ -119,7 +119,11 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 }
 export async function fetchChannels(): Promise<ApiChannel[]> {
   const res = await apiFetch<ApiListResponse<ApiChannel>>("/channels");
-  return res.data;
+  const rows = Array.isArray(res.data) ? res.data : [];
+  return rows.flatMap((channel) => {
+    const safe = sanitizeChannel(channel);
+    return safe ? [safe] : [];
+  });
 }
 export async function fetchChannelCategories(): Promise<ApiCategory[]> {
   const res = await apiFetch<ApiListResponse<ApiCategory>>("/channels/categories");
@@ -127,8 +131,9 @@ export async function fetchChannelCategories(): Promise<ApiCategory[]> {
 }
 export async function fetchChannel(id: string): Promise<ApiChannel> {
   const res = await apiFetch<ApiItemResponse<ApiChannel>>(`/channels/${encodeURIComponent(id)}`);
-  if (!res.data) throw new Error(`Canal não encontrado: ${id}`);
-  return res.data;
+  const channel = sanitizeChannel(res.data);
+  if (!channel) throw new Error(`Canal não encontrado: ${id}`);
+  return channel;
 }
 export interface SportsParams {
   status?: ApiSportStatus;
@@ -137,18 +142,52 @@ export interface SportsParams {
   limit?: number;
   offset?: number;
 }
-function isDisneyProvider(provider: string): boolean {
-  return /disney/i.test(provider);
+function readText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+export function sanitizeEmbeds(value: unknown): ApiEmbed[] {
+  if (!Array.isArray(value)) return [];
+  const embeds: ApiEmbed[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Partial<ApiEmbed>;
+    const embedUrl = readText(record.embed_url);
+    if (!embedUrl) continue;
+    const allow = readText(record.allow);
+    const embed: ApiEmbed = {
+      provider: readText(record.provider) || "Player",
+      quality: readText(record.quality),
+      embed_url: embedUrl,
+    };
+    if (allow) embed.allow = allow;
+    embeds.push(embed);
+  }
+  return embeds;
+}
+export function sanitizeEvent(event: ApiSportEvent | null | undefined): ApiSportEvent | null {
+  if (!event || typeof event !== "object") return null;
+  return { ...event, embeds: sanitizeEmbeds(event.embeds) };
+}
+export function sanitizeChannel(channel: ApiChannel | null | undefined): ApiChannel | null {
+  if (!channel || typeof channel !== "object") return null;
+  const name = readText(channel.name);
+  if (!readText(channel.id) && !name) return null;
+  return { ...channel, name: name || "Canal", embeds: sanitizeEmbeds(channel.embeds) };
+}
+function isDisneyProvider(provider: string | null | undefined): boolean {
+  return /disney/i.test(provider ?? "");
 }
 function isDisneyOnlyEvent(event: ApiSportEvent): boolean {
-  return event.embeds.length > 0 && event.embeds.every((embed) => isDisneyProvider(embed.provider));
+  const embeds = event.embeds ?? [];
+  return embeds.length > 0 && embeds.every((embed) => isDisneyProvider(embed?.provider));
 }
 export async function fetchSport(id: string): Promise<ApiSportEvent> {
   const res = await apiFetch<ApiItemResponse<ApiSportEvent>>(`/sports/${encodeURIComponent(id)}`);
-  if (!res.data || isDisneyOnlyEvent(res.data)) {
+  const event = sanitizeEvent(res.data);
+  if (!event || isDisneyOnlyEvent(event)) {
     throw new Error(`Evento não encontrado: ${id}`);
   }
-  return res.data;
+  return event;
 }
 export async function fetchSports(params: SportsParams = {}): Promise<ApiSportEvent[]> {
   const query = new URLSearchParams();
@@ -159,13 +198,27 @@ export async function fetchSports(params: SportsParams = {}): Promise<ApiSportEv
   if (params.offset != null) query.set("offset", String(params.offset));
   const qs = query.toString() ? `?${query.toString()}` : "";
   const res = await apiFetch<ApiListResponse<ApiSportEvent>>(`/sports${qs}`);
-  return res.data.filter((event) => !isDisneyOnlyEvent(event));
+  const rows = Array.isArray(res.data) ? res.data : [];
+  return rows.flatMap((event) => {
+    const safe = sanitizeEvent(event);
+    if (!safe || isDisneyOnlyEvent(safe)) return [];
+    return [safe];
+  });
 }
 export async function fetchSearch(q: string): Promise<ApiSearchResult> {
   const res = await apiFetch<ApiSearchResponse>(`/search?q=${encodeURIComponent(q)}`);
+  const channels = Array.isArray(res.data?.channels) ? res.data.channels : [];
+  const events = Array.isArray(res.data?.events) ? res.data.events : [];
   return {
-    channels: res.data.channels ?? [],
-    events: (res.data.events ?? []).filter((event) => !isDisneyOnlyEvent(event)),
+    channels: channels.flatMap((channel) => {
+      const safe = sanitizeChannel(channel);
+      return safe ? [safe] : [];
+    }),
+    events: events.flatMap((event) => {
+      const safe = sanitizeEvent(event);
+      if (!safe || isDisneyOnlyEvent(safe)) return [];
+      return [safe];
+    }),
   };
 }
 export const SPORT_STATUS_LABEL = {
@@ -239,8 +292,8 @@ export function formatEventRelative(
   }
   return null;
 }
-function formatBroadcastChannelName(provider: string): string {
-  const clean = provider
+function formatBroadcastChannelName(provider: string | null | undefined): string {
+  const clean = (provider ?? "")
     .replace(/\s*\[[^\]]+\]\s*$/g, "")
     .replace(/\s*\(alternativo\)\s*/gi, " ")
     .replace(/\s*·\s*[^[\]]+$/i, " ")
@@ -251,7 +304,7 @@ function formatBroadcastChannelName(provider: string): string {
   if (/^(?:hbo\s*)?max(?:\s*1)?$/i.test(clean)) return "Max";
   const maxNum = /^(?:hbo\s*)?max\s*(\d+)$/i.exec(clean);
   if (maxNum?.[1]) return `Max ${maxNum[1]}`;
-  if (/^caz[eé]\s*tv(?:\s*1)?$/i.test(clean)) return "CazéTV 1";
+  if (/^caz[eé]\s*tv(?:\s*1)?$/i.test(clean)) return "CazéTV";
   const cazeNum = /^caz[eé]\s*tv\s*(\d+)$/i.exec(clean);
   if (cazeNum?.[1]) return `CazéTV ${cazeNum[1]}`;
   if (/^espn(?:\s*1)?$/i.test(clean)) return "ESPN";
@@ -275,8 +328,8 @@ function formatBroadcastChannelName(provider: string): string {
 export function eventChannelNames(event: Pick<ApiSportEvent, "embeds">): string[] {
   const names: string[] = [];
   const seen = new Set<string>();
-  for (const embed of event.embeds) {
-    const clean = formatBroadcastChannelName(embed.provider);
+  for (const embed of event.embeds ?? []) {
+    const clean = formatBroadcastChannelName(embed?.provider);
     if (!clean) continue;
     const key = clean.toLocaleLowerCase("pt-BR");
     if (seen.has(key)) continue;
@@ -319,7 +372,7 @@ function isCazeTv(channel: ApiChannel): boolean {
   return /caze/i.test(channel.name);
 }
 function isPlayableChannel(channel: ApiChannel): boolean {
-  return channel.embeds.length > 0;
+  return (channel.embeds ?? []).length > 0;
 }
 function samplePool(channels: ApiChannel[]): ApiChannel[] {
   const withoutCaze = channels.filter((ch) => !isCazeTv(ch) && isPlayableChannel(ch));
@@ -412,7 +465,7 @@ export function pickFeaturedEvents(events: ApiSportEvent[], count = 4): ApiSport
   const seenIds = new Set<string>();
   const slotCounts = new Map<string, number>();
   const slotKey = (event: ApiSportEvent) =>
-    `${event.competition.toLocaleLowerCase("pt-BR")}|${event.start_timestamp}`;
+    `${(event.competition ?? "").toLocaleLowerCase("pt-BR")}|${event.start_timestamp}`;
   const takeFrom = (pool: ApiSportEvent[], limit: number, maxPerSlot: number) => {
     for (const event of pool) {
       if (picked.length >= limit) break;
@@ -443,6 +496,19 @@ export function pickScheduleChannels(channels: ApiChannel[], count = 6): ApiChan
   );
   return [...first, ...pickUnique(rest, count - first.length, false)];
 }
+function sameProgramTitle(eventTitle: string, guideTitle: string): boolean {
+  const fold = (value: string) =>
+    value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("pt-BR")
+      .replace(/\s*-\s*ao vivo\s*$/i, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const event = fold(eventTitle);
+  const guide = fold(guideTitle);
+  return event.length > 0 && event === guide;
+}
 export function decorateChannelsWithEvents(
   channels: ApiChannel[],
   events: ApiSportEvent[],
@@ -457,10 +523,23 @@ export function decorateChannelsWithEvents(
   );
   if (active.length === 0) return channels;
   return channels.map((channel) => {
-    if (channel.epg?.current?.title) return channel;
     const match = active.find((event) =>
-      event.embeds.some((embed) => sameBroadcastChannel(embed.provider, channel.name)),
+      (event.embeds ?? []).some((embed) => sameBroadcastChannel(embed?.provider, channel.name)),
     );
+    const listedTitle = channel.epg?.current?.title ?? "";
+    const listedElsewhere =
+      !match &&
+      listedTitle.length > 0 &&
+      active.some(
+        (event) =>
+          sameProgramTitle(event.title, listedTitle) &&
+          (event.embeds ?? []).some(
+            (embed) => embed?.provider && !sameBroadcastChannel(embed.provider, channel.name),
+          ),
+      );
+    if (listedElsewhere) {
+      return { ...channel, epg: { current: null, next: channel.epg?.next ?? null } };
+    }
     if (!match) return channel;
     const end = match.start_timestamp + MATCH_DURATION_SECONDS;
     return {
@@ -485,7 +564,7 @@ export function eventsForChannel(channel: ApiChannel, events: ApiSportEvent[]): 
     events
       .filter((event) => !isEventFinished(event))
       .filter((event) =>
-        event.embeds.some((embed) => sameBroadcastChannel(embed.provider, channel.name)),
+        (event.embeds ?? []).some((embed) => sameBroadcastChannel(embed?.provider, channel.name)),
       ),
   );
 }
@@ -534,8 +613,8 @@ export function formatAgendaDay(event: Pick<ApiSportEvent, "start_timestamp">): 
   });
   return `${weekday}., ${datePart}`;
 }
-function looseChannelName(value: string): string {
-  return value
+function looseChannelName(value: string | null | undefined): string {
+  return (value ?? "")
     .replace(/\s*\[[^\]]+\]\s*$/g, "")
     .replace(/\s*\(alternativo\)\s*/gi, " ")
     .replace(/\b(hd|sd|fhd|uhd|4k|hls|fc|clubes)\b/gi, " ")
@@ -545,10 +624,13 @@ function looseChannelName(value: string): string {
     .toLocaleLowerCase("pt-BR")
     .replace(/\s+/g, " ");
 }
-function channelTag(value: string): string {
-  return /\[([^\]]+)\]\s*$/.exec(value.trim())?.[1]?.toLocaleLowerCase("pt-BR") ?? "";
+function channelTag(value: string | null | undefined): string {
+  return /\[([^\]]+)\]\s*$/.exec((value ?? "").trim())?.[1]?.toLocaleLowerCase("pt-BR") ?? "";
 }
-function sameBroadcastChannel(provider: string, channelName: string): boolean {
+function sameBroadcastChannel(
+  provider: string | null | undefined,
+  channelName: string | null | undefined,
+): boolean {
   const pTag = channelTag(provider);
   const cTag = channelTag(channelName);
   if (pTag && cTag && pTag !== cTag) return false;
@@ -561,8 +643,8 @@ function sameBroadcastChannel(provider: string, channelName: string): boolean {
 }
 export function channelsForEvent(event: ApiSportEvent, channels: ApiChannel[]): ApiChannel[] {
   const matched: ApiChannel[] = [];
-  for (const embed of event.embeds) {
-    const channel = channels.find((item) => sameBroadcastChannel(embed.provider, item.name));
+  for (const embed of event.embeds ?? []) {
+    const channel = channels.find((item) => sameBroadcastChannel(embed?.provider, item?.name));
     if (channel && !matched.some((item) => item.id === channel.id)) matched.push(channel);
   }
   return matched;
