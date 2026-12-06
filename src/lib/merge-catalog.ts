@@ -85,7 +85,7 @@ export function mergeSportEvents(
   const normalizedPulso = normalizePulsoMatches(pulsoMatches);
   const available = reconcileMatchesWithReidos(
     normalizedPulso.flatMap((match) => {
-        const prepared = prepareMatch(match);
+      const prepared = prepareMatch(match);
       return prepared ? [prepared] : [];
     }),
     preparedReidos,
@@ -163,16 +163,19 @@ export function mergeChannelLists(
   const includeUnmatched = options.includeUnmatched !== false;
   const absorbed = new Map<string, string>();
   const extrasByKey = new Map<string, PulsoEmbedSource[]>();
-  const catalog = Array.isArray(pulsoEmbeds) ? pulsoEmbeds : [];
+  const catalog = (Array.isArray(pulsoEmbeds) ? pulsoEmbeds : []).filter(
+    (embed) =>
+      embed.active &&
+      Boolean(safeSlug(embed.slug)) &&
+      isPlayable(effectiveEmbedTitle(embed), embed.url, embed.type),
+  );
   const incoming = (Array.isArray(reidosChannels) ? reidosChannels : []).flatMap((channel) => {
     const safe = sanitizeChannel(channel);
     return safe ? [safe] : [];
   });
   const plainBases = plainChannelBases(catalog);
   for (const embed of catalog) {
-    if (!embed.active || !safeSlug(embed.slug)) continue;
     const title = effectiveEmbedTitle(embed);
-    if (!isPlayable(title, embed.url, embed.type)) continue;
     const key = catalogGroupKey(title, plainBases);
     if (!key) continue;
     const normalizedEmbed = title === embed.title ? embed : { ...embed, title };
@@ -507,13 +510,13 @@ function presentChannelEmbeds(
     seen.add(embed.embed_url);
     ordered.push(embed);
   };
-  for (const extra of replacements) {
-    push(rawEmbed(extra.title || channelName, extra.url, extra.allow));
-  }
   for (const embed of embeds ?? []) {
     push(rawEmbed(embed?.provider || channelName, embed?.embed_url, embed?.allow ?? ""));
   }
-  return numberOptions(preferPremiumServers(ordered));
+  for (const extra of replacements) {
+    push(rawEmbed(extra.title || channelName, extra.url, extra.allow));
+  }
+  return numberOptions(deferDnsBlockedEmbeds(preferPremiumServers(ordered)));
 }
 function presentEventEmbeds(
   embeds: ApiEmbed[] | null | undefined,
@@ -555,7 +558,7 @@ function presentEventEmbeds(
     if (!slot || slot.embeds.some((item) => item.embed_url === safe.embed_url)) continue;
     slot.embeds.push(safe);
   }
-  if (replacement && replacement.url) {
+  if (replacement && replacement.url && isPlayable(replacement.title, replacement.url, "embed")) {
     const matched =
       pickReplacementGroup(groups, hadAlternative, replacement.title) ??
       groupByChannelKey(groups, replacement.title);
@@ -567,7 +570,8 @@ function presentEventEmbeds(
         : named;
       const extra = rawEmbed(provider, replacement.url, replacement.allow);
       if (!target.embeds.some((item) => item.embed_url === extra.embed_url)) {
-        target.embeds.unshift(extra);
+        if (isDnsBlockedPulsoUrl(extra.embed_url)) target.embeds.push(extra);
+        else target.embeds.unshift(extra);
       }
       if (hadSourceChannels) {
         for (const label of [replacement.title, provider, named]) {
@@ -593,9 +597,10 @@ function presentEventEmbeds(
       return rawEmbed(title, embed.embed_url, embed.allow ?? "");
     });
   });
-  const presented = numberOptions(preferPremiumServers(ordered));
-  if (!hadSourceChannels) return presented;
-  return presented.filter((embed) => gradedChannels.has(channelGroupKey(embed.provider)));
+  const filtered = hadSourceChannels
+    ? ordered.filter((embed) => gradedChannels.has(channelGroupKey(embed.provider)))
+    : ordered;
+  return numberOptions(deferDnsBlockedEmbeds(preferPremiumServers(filtered)));
 }
 function catalogGroupKey(name: string, plainBases: Set<string>): string {
   const key = channelGroupKey(name);
@@ -1143,8 +1148,65 @@ function safeSlug(slug: string | null | undefined): string | null {
   const trimmed = (slug ?? "").trim();
   return /^[a-z0-9-]+$/i.test(trimmed) ? trimmed : null;
 }
+const DEAD_PULSO_HOSTS = new Set([
+  "nossoplayeronlinehd.ink",
+  "ww5.embedtv.lat",
+  "ww5.embedtv.cc",
+  "player-c8y.pages.dev",
+  "bolinhodenesalcomleite.online",
+]);
+const DEAD_EMBEDCANAIS_CHANNELS = new Set([
+  "arte1",
+  "bis",
+  "bloomberg",
+  "canalbrasil",
+  "curta",
+  "discoveryheh",
+]);
+const DEAD_MPHD_IDS = new Set(["paramount1"]);
+const DNS_BLOCKED_PULSO_HOSTS = new Set([
+  "meuplayeronlinehd.com",
+  "redecanaistv.pk",
+  "rdcanais.net",
+  "w7.embedtv.lat",
+  "sporturbo.link",
+  "v1.rdembed.sbs",
+]);
+function matchesHostSet(host: string, set: Set<string>): boolean {
+  if (set.has(host)) return true;
+  for (const domain of set) {
+    if (host.endsWith(`.${domain}`)) return true;
+  }
+  return false;
+}
+export function isDnsBlockedPulsoUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, "").toLocaleLowerCase("en-US");
+    return matchesHostSet(host, DNS_BLOCKED_PULSO_HOSTS);
+  } catch {
+    return false;
+  }
+}
+function deferDnsBlockedEmbeds(embeds: ApiEmbed[]): ApiEmbed[] {
+  const direct: ApiEmbed[] = [];
+  const blocked: ApiEmbed[] = [];
+  for (const embed of embeds) {
+    if (isDnsBlockedPulsoUrl(embed.embed_url)) blocked.push(embed);
+    else direct.push(embed);
+  }
+  return blocked.length > 0 ? [...direct, ...blocked] : embeds;
+}
 function isPlayable(title: string, url: string, type: string): boolean {
-  if (!url || /disney/i.test(baseProvider(title)) || /disney/i.test(url)) return false;
+  const cleanTitle = baseProvider(title);
+  if (
+    !url ||
+    /disney/i.test(cleanTitle) ||
+    /disney/i.test(url) ||
+    /\ba\s*fazenda\s*18\b/i.test(cleanTitle)
+  ) {
+    return false;
+  }
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -1154,6 +1216,16 @@ function isPlayable(title: string, url: string, type: string): boolean {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
   const host = parsed.hostname.replace(/^www\./, "").toLocaleLowerCase("en-US");
   if (host === "example.com" || host.endsWith(".example.com")) return false;
+  if (matchesHostSet(host, DEAD_PULSO_HOSTS)) return false;
+  if (host === "embedcanaisdetv.xyz" || host.endsWith(".playerembcanais.com")) {
+    const rawCanal = parsed.searchParams.get("canal") ?? parsed.pathname;
+    const canal = rawCanal.replace(/^\/+|\/+$/g, "").toLocaleLowerCase("en-US");
+    if (DEAD_EMBEDCANAIS_CHANNELS.has(canal)) return false;
+  }
+  if (host === "meuplayeronlinehd.com") {
+    const mphdId = (parsed.searchParams.get("id") ?? "").trim().toLocaleLowerCase("en-US");
+    if (DEAD_MPHD_IDS.has(mphdId) || mphdId.startsWith("afazenda")) return false;
+  }
   const youtube =
     host === "youtube.com" ||
     host === "youtu.be" ||
