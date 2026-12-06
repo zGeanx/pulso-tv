@@ -195,6 +195,16 @@ function nameCarriesChannelId(provider: string): boolean {
   const stem = (match?.[1] ?? provider).trim().toLocaleLowerCase("pt-BR");
   return /\s\d+$/.test(stem);
 }
+const UCL_DNS_BLOCKED_HOST = /(?:meuplayeronlinehd\.com|sporturbo\.link)/i;
+function partitionUclEmbeds(embeds: ApiEmbed[]): ApiEmbed[] {
+  const direct: ApiEmbed[] = [];
+  const blocked: ApiEmbed[] = [];
+  for (const embed of embeds) {
+    if (UCL_DNS_BLOCKED_HOST.test(embed.embed_url)) blocked.push(embed);
+    else direct.push(embed);
+  }
+  return blocked.length > 0 ? [...direct, ...blocked] : embeds;
+}
 function renumberOptions(embeds: ApiEmbed[]): ApiEmbed[] {
   return embeds.map((embed, index) => {
     const policy = embed.allow?.trim();
@@ -249,7 +259,7 @@ export function curateUclEvent(event: ApiSportEvent): ApiSportEvent {
     }
     return {
       ...event,
-      embeds: renumberOptions(embeds),
+      embeds: renumberOptions(partitionUclEmbeds(embeds)),
     };
   }
   for (const extra of config?.extraEmbeds ?? []) {
@@ -272,6 +282,6 @@ export function curateUclEvent(event: ApiSportEvent): ApiSportEvent {
   }
   return {
     ...event,
-    embeds: renumberOptions(embeds),
+    embeds: renumberOptions(partitionUclEmbeds(embeds)),
   };
 }
