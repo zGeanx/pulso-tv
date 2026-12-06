@@ -173,9 +173,25 @@ html.light .logo-box {
   }
 }
 
+@keyframes dropdown-pop-up {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 @utility dropdown-pop {
   transform-origin: top left;
   animation: dropdown-pop var(--duration-fast) var(--ease-out) forwards;
+}
+
+@utility dropdown-pop-up {
+  transform-origin: bottom left;
+  animation: dropdown-pop-up var(--duration-fast) var(--ease-out) forwards;
 }
 
 @utility page-container {
@@ -465,7 +481,7 @@ html.light .logo-box {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -477,7 +493,8 @@ html.light .logo-box {
   .page-enter-animated,
   .search-overlay-animated,
   .search-content-animated,
-  .dropdown-pop {
+  .dropdown-pop,
+  .dropdown-pop-up {
     animation: none !important;
   }
   .live-dot {
