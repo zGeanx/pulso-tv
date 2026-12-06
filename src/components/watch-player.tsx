@@ -8,6 +8,9 @@ interface WatchPlayerProps {
   onToggleTheater?: () => void;
 }
 const DEFAULT_IFRAME_ALLOW = "autoplay; fullscreen; picture-in-picture";
+const MAX_MENU_HEIGHT = 320;
+const MENU_OFFSET = 6;
+const VIEWPORT_GAP = 12;
 function optionLabel(embed: ApiEmbed) {
   const parts = [embed.provider, embed.quality].filter((part) => part.trim().length > 0);
   return parts.join(" · ");
@@ -46,22 +49,50 @@ export function WatchPlayer({ title, embeds, theaterMode, onToggleTheater }: Wat
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [open, setOpen] = useState(false);
   const [menuAbove, setMenuAbove] = useState(false);
-  const [menuMaxHeight, setMenuMaxHeight] = useState(320);
+  const [menuMaxHeight, setMenuMaxHeight] = useState(MAX_MENU_HEIGHT);
   const [copied, setCopied] = useState<"embed" | "share" | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
-  const current = embeds[selectedIndex];
+  const activeIndex = selectedIndex < embeds.length ? selectedIndex : 0;
+  const current = embeds[activeIndex];
   function placeMenu() {
     const rect = boxRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const gap = 12;
-    const below = window.innerHeight - rect.bottom - gap;
-    const above = rect.top - gap;
+    const header = document.querySelector("header");
+    const topInset = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+    const mobileNav = document.querySelector('nav[aria-label="Navegação mobile"]');
+    const navRect = mobileNav?.getBoundingClientRect();
+    const bottomInset =
+      navRect && navRect.height > 0 ? Math.max(0, window.innerHeight - navRect.top) : 0;
+    const below = window.innerHeight - bottomInset - rect.bottom - MENU_OFFSET - VIEWPORT_GAP;
+    const above = rect.top - topInset - MENU_OFFSET - VIEWPORT_GAP;
     const openAbove = below < 220 && above > below;
     const room = openAbove ? above : below;
     setMenuAbove(openAbove);
-    setMenuMaxHeight(Math.max(96, Math.floor(room)));
+    setMenuMaxHeight(Math.min(MAX_MENU_HEIGHT, Math.max(72, Math.floor(room))));
   }
+  useEffect(() => {
+    if (!open) return;
+    const onReposition = () => placeMenu();
+    window.addEventListener("scroll", onReposition, { passive: true });
+    window.addEventListener("resize", onReposition);
+    const list = listRef.current;
+    const selectedOption = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (list && selectedOption) {
+      const itemTop = selectedOption.offsetTop;
+      const itemBottom = itemTop + selectedOption.offsetHeight;
+      if (itemTop < list.scrollTop) {
+        list.scrollTop = itemTop;
+      } else if (itemBottom > list.scrollTop + list.clientHeight) {
+        list.scrollTop = itemBottom - list.clientHeight;
+      }
+    }
+    return () => {
+      window.removeEventListener("scroll", onReposition);
+      window.removeEventListener("resize", onReposition);
+    };
+  }, [open, activeIndex]);
   useEffect(() => {
     function onPointer(event: MouseEvent) {
       if (!boxRef.current?.contains(event.target as Node)) setOpen(false);
@@ -150,14 +181,15 @@ export function WatchPlayer({ title, embeds, theaterMode, onToggleTheater }: Wat
 
             {open && (
               <ul
+                ref={listRef}
                 id={listId}
                 role="listbox"
                 aria-label="Servidores de transmissão"
                 style={{ maxHeight: menuMaxHeight }}
-                className={`dropdown-pop absolute left-0 z-30 w-max min-w-full max-w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border/80 bg-popover/95 backdrop-blur-md py-1.5 shadow-xl ${menuAbove ? "bottom-[calc(100%+0.35rem)]" : "top-[calc(100%+0.35rem)]"}`}
+                className={`absolute left-0 z-30 w-max min-w-full max-w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border/80 bg-popover/95 backdrop-blur-md py-1.5 shadow-xl ${menuAbove ? "dropdown-pop-up bottom-[calc(100%+0.35rem)]" : "dropdown-pop top-[calc(100%+0.35rem)]"}`}
               >
                 {embeds.map((embed, index) => {
-                  const selected = index === selectedIndex;
+                  const selected = index === activeIndex;
                   return (
                     <li key={embed.embed_url} role="presentation">
                       <button
