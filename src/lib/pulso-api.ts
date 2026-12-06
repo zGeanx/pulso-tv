@@ -73,6 +73,9 @@ function nestedTeamLogo(value: Record<string, unknown>, side: "home" | "away"): 
 function flagEnabled(value: unknown): boolean {
   return value !== false;
 }
+function isHealthDown(value: unknown): boolean {
+  return readString(value).toLocaleLowerCase("en-US") === "down";
+}
 const PULSO_TIMEOUT_MS = 3500;
 async function fetchPulsoList(proxyPath: string, upstreamPath: string): Promise<unknown[]> {
   const url = typeof window === "undefined" ? `${PULSO_ORIGIN}${upstreamPath}` : proxyPath;
@@ -97,6 +100,8 @@ function readMatch(value: unknown): PulsoMatch | null {
   const channel = isRecord(value["channel"]) ? value["channel"] : null;
   const channelActive =
     channel == null || (flagEnabled(channel["active"]) && flagEnabled(channel["enabled"]));
+  const streamDown =
+    isHealthDown(value["health"]) || (channel != null && isHealthDown(channel["health"]));
   const home_logo = readAsset([
     value["home_team_logo"],
     value["home_logo"],
@@ -120,7 +125,7 @@ function readMatch(value: unknown): PulsoMatch | null {
     kickoff_at: readString(value["kickoff_at"]),
     status: readString(value["status"]) || "scheduled",
     active: flagEnabled(value["active"]) && flagEnabled(value["enabled"]) && channelActive,
-    url: readString(value["url"]) || (channel ? readString(channel["url"]) : ""),
+    url: streamDown ? "" : readString(value["url"]) || (channel ? readString(channel["url"]) : ""),
     allow:
       readString(value["allow_policy"]) || (channel ? readString(channel["allow_policy"]) : ""),
     thumbnail: readAsset([
@@ -157,7 +162,10 @@ function readEmbed(value: unknown): PulsoEmbedSource | null {
       value["channel_logo"],
       value["stream_logo"],
     ]),
-    active: flagEnabled(value["active"]) && flagEnabled(value["enabled"]),
+    active:
+      flagEnabled(value["active"]) &&
+      flagEnabled(value["enabled"]) &&
+      !isHealthDown(value["health"]),
   };
 }
 export async function fetchPulsoMatches(): Promise<PulsoMatch[]> {
