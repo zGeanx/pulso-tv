@@ -29,7 +29,7 @@ import {
   type PulsoEmbedSource,
   type PulsoMatch,
 } from "@/lib/pulso-api";
-const STORAGE_PREFIX = "pulso_cache_v4:";
+const STORAGE_PREFIX = "pulso_cache_v5:";
 const MAX_STORAGE_AGE_MS = 30 * 60000;
 interface StoredEntry<T> {
   ts: number;
@@ -70,7 +70,9 @@ function writeStorageCache<T>(key: string, data: T): void {
   memoryStorageFallback.set(fullKey, entry);
   try {
     window.localStorage.setItem(fullKey, JSON.stringify(entry));
-  } catch {}
+  } catch {
+    /* ignore storage errors */
+  }
 }
 function useHydrateFromStorage<T>(
   queryClient: QueryClient,
