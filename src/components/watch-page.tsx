@@ -34,7 +34,7 @@ export function WatchTitle({
 export function WatchDetails({ label, children }: { label: string; children?: ReactNode }) {
   const desktop = useDesktop();
   return (
-    <details open={desktop} className="px-4 pt-1 lg:px-0 lg:pt-6">
+    <details open={desktop} className="more px-4 pt-1 lg:px-0 lg:pt-6">
       <summary className="press flex h-11 items-center justify-between text-sm font-medium text-secondary lg:hidden">
         {label}
         <ChevronDown className="size-4" />
