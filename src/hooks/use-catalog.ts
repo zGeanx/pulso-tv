@@ -359,6 +359,8 @@ export function useGlobalSearch() {
   const { channels } = useChannelList();
   const { events } = useGames();
   const [open, setOpen] = useState(false);
+  // Pelo teclado a busca abre e fecha sem animação: é atalho de quem tem pressa.
+  const [instant, setInstant] = useState(false);
   const [query, setQuery] = useState("");
   const active = query.trim().length >= 2;
   const foundChannels = active ? searchChannels(channels, query).slice(0, MAX_RESULTS) : [];
@@ -375,6 +377,7 @@ export function useGlobalSearch() {
       const combo = event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey);
       if (!combo && (event.key !== "/" || typing || event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
+      setInstant(true);
       setOpen(true);
     }
     document.addEventListener("keydown", onKey);
@@ -382,7 +385,12 @@ export function useGlobalSearch() {
   }, []);
   return {
     open,
-    setOpen,
+    instant,
+    show: () => {
+      setInstant(false);
+      setOpen(true);
+    },
+    close: () => setOpen(false),
     query,
     setQuery,
     active,
