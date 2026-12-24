@@ -15,6 +15,7 @@
   --color-ring: var(--ring);
   --color-live: var(--live);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /*
@@ -36,6 +37,8 @@
   --primary-foreground: #0b0e13;
   --ring: #f2f5f9;
   --live: #ff4a3d;
+  --logo-tile: #c9d1dc;
+  --logo-cut: #f2f5f9;
 }
 html.light {
   color-scheme: light;
@@ -50,6 +53,8 @@ html.light {
   --primary-foreground: #ffffff;
   --ring: #0f141b;
   --live: #d92c1f;
+  --logo-tile: #0f141b;
+  --logo-cut: #2c3645;
 }
 .night {
   color: var(--foreground);
@@ -398,17 +403,38 @@ html.light .head::before {
   margin-top: calc(var(--head-h) * -1);
   min-height: min(780px, calc(100svh - 56px));
   padding-top: var(--head-h);
+  overflow: clip;
 }
 .stage-scene {
   position: absolute;
   inset: 0;
   z-index: -1;
-  opacity: 0;
-  transition: opacity 450ms var(--ease-out);
   mask-image: linear-gradient(#000 58%, transparent 96%);
 }
-.stage-scene[data-on="true"] {
-  opacity: 1;
+.stage-scene[data-state="off"] {
+  visibility: hidden;
+}
+/* A cena anterior fica por baixo até a nova terminar de varrer. */
+.stage-scene[data-state="out"] {
+  z-index: -2;
+  animation: scene-out 560ms linear forwards;
+}
+/* Segue o dedo na troca de destaque; rolar a página continua com o navegador. */
+.stage-copy {
+  touch-action: pan-y;
+}
+.stage-spot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 640px;
+  height: 640px;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.13), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 400ms var(--ease-out);
 }
 @media (max-width: 767px) {
   .stage {
@@ -439,14 +465,348 @@ html.light .stage-scene::after {
   inset: 0;
   background: linear-gradient(transparent 50%, rgb(11 14 19 / 0.78));
 }
-.swap {
-  animation: swap 380ms var(--ease-out);
+
+/*
+ * Abertura, uma vez por visita: a cor de cada time entra pelo lado dele e os refletores acendem.
+ * Trocar de destaque: a cor nova varre a tela na mesma diagonal, vinda do lado do jogo escolhido.
+ */
+.stage[data-mode="open"] .lit {
+  animation: lit-away 700ms ease-out backwards;
 }
-@keyframes swap {
-  from {
-    opacity: 0.25;
-    transform: translateY(8px);
+.stage[data-mode="open"] .lit::before {
+  animation: lit-home 760ms var(--ease-out) backwards;
+}
+.stage[data-mode="open"] .lit-beams::after {
+  animation: lamps 900ms linear 260ms backwards;
+}
+.stage[data-mode="switch"] .stage-scene[data-state="on"] {
+  animation: wipe-next 560ms var(--ease-out);
+}
+.stage[data-mode="switch"] .stage-scene[data-state="on"][data-side="previous"] {
+  animation-name: wipe-previous;
+}
+.stage[data-mode="switch"] .lit-beams::after {
+  animation: fade 480ms ease-out 160ms backwards;
+}
+.stage:not([data-mode="still"]) :is(.enter-home, .enter-away, .enter-up) {
+  animation: enter 460ms var(--ease-out) backwards;
+}
+.stage .enter-home {
+  --from: -36px 0;
+}
+.stage .enter-away {
+  --from: 36px 0;
+  animation-delay: 40ms;
+}
+.stage .enter-up {
+  --from: 0 14px;
+  animation-delay: 100ms;
+}
+.stage[data-mode="open"] :is(.enter-home, .enter-away) {
+  animation-duration: 640ms;
+  animation-delay: 160ms;
+}
+.stage[data-mode="open"] .enter-up {
+  animation-delay: 380ms;
+}
+@media (max-width: 767px) {
+  .stage[data-mode="open"] .lit::before {
+    animation-name: lit-home-tall;
   }
+}
+@keyframes scene-out {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes lit-away {
+  from {
+    background-color: #0b0e13;
+  }
+}
+@keyframes lit-home {
+  from {
+    clip-path: polygon(0 0, 0 0, -14% 100%, 0 100%);
+  }
+}
+@keyframes lit-home-tall {
+  from {
+    clip-path: polygon(0 0, 100% 0, 100% -14%, 0 0);
+  }
+}
+@keyframes lamps {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.6;
+  }
+  42% {
+    opacity: 0.3;
+  }
+}
+@keyframes wipe-next {
+  from {
+    clip-path: polygon(118% 0, 140% 0, 140% 100%, 100% 100%);
+  }
+  to {
+    clip-path: polygon(0% 0, 140% 0, 140% 100%, -18% 100%);
+  }
+}
+@keyframes wipe-previous {
+  from {
+    clip-path: polygon(-40% 0, 0% 0, -18% 100%, -40% 100%);
+  }
+  to {
+    clip-path: polygon(-40% 0, 118% 0, 100% 100%, -40% 100%);
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    translate: var(--from);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Marca da opção ativa (active-pill.tsx). Enquanto não foi medida, o próprio item tem o fundo. */
+.pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  scroll-snap-align: none;
+  pointer-events: none;
+}
+.pill[hidden],
+.pill-group:not([data-pill]) > .pill {
+  display: none;
+}
+.pill-moves {
+  transition: clip-path 280ms var(--ease-out);
+}
+.pill-group[data-pill] > :is([aria-current="page"], [aria-pressed="true"], [data-shown="true"]) {
+  background-color: var(--rest, transparent);
+  transition-property: transform, color;
+}
+/* Itens com fundo próprio: a marca passa por cima deles e o texto fica acima dela. */
+.pill-over {
+  z-index: 1;
+}
+/* Um transform no item prenderia o texto embaixo da marca, então quem afunda é o conteúdo. */
+.pill-over ~ .press:active {
+  transform: none;
+}
+.pill-over ~ .press > * {
+  transition: scale 140ms var(--ease-out);
+}
+.pill-over ~ .press:active > * {
+  scale: 0.94;
+}
+.brand-keys {
+  --rest: var(--muted);
+}
+.brand-pill {
+  background: color-mix(in oklab, var(--foreground) 24%, var(--card));
+}
+.brand-pill.pill-moves {
+  transition-duration: 160ms;
+}
+.tabs-mark {
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 25%;
+  transition: transform 320ms var(--ease-out);
+}
+.tabs-mark::after {
+  content: "";
+  display: block;
+  width: 28px;
+  height: 3px;
+  margin-inline: auto;
+  border-radius: 0 0 3px 3px;
+  background: var(--foreground);
+}
+
+/* Só jogo acontecendo agora pulsa. */
+.live-dot {
+  position: relative;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--live);
+}
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: live 2s var(--ease-out) infinite;
+}
+@keyframes live {
+  from {
+    opacity: 0.7;
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+.peek {
+  animation: fade 200ms ease-out;
+}
+.pop {
+  animation: pop 220ms var(--ease-out);
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.tick {
+  display: inline-block;
+  animation: tick 260ms var(--ease-out);
+}
+@keyframes tick {
+  from {
+    opacity: 0;
+    translate: 0 -40%;
+  }
+}
+.toast {
+  transition:
+    opacity 320ms var(--ease-out),
+    translate 320ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 100%;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .logo-cut {
+    transition: transform 420ms var(--ease-out);
+  }
+  .logo:hover .logo-cut {
+    transform: translateX(14px);
+  }
+}
+
+/*
+ * Na home os cartões sobem para o lugar ao entrar na tela, presos à rolagem. Só posição e tamanho:
+ * um cartão pela metade na borda precisa continuar legível. Sem suporte, tudo aparece pronto.
+ */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lights li {
+      animation: card-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+    .posters > * {
+      transform-origin: left center;
+      animation: poster-in linear both;
+      animation-timeline: view(inline);
+      animation-range: entry 0% entry 85%;
+    }
+  }
+}
+@keyframes card-in {
+  from {
+    translate: 0 40px;
+    scale: 0.96;
+  }
+}
+@keyframes poster-in {
+  from {
+    scale: 0.88;
+  }
+}
+
+/*
+ * Troca de página (page-transition.ts). O cabeçalho e a barra ficam parados; abrir um jogo faz a
+ * arte tocada virar o player e os escudos irem para o título.
+ */
+:root:active-view-transition:not([data-theme-change]) .head {
+  view-transition-name: head;
+}
+:root:active-view-transition:not([data-theme-change]) .tabs {
+  view-transition-name: tabs;
+}
+:root:active-view-transition-type(open) .watch-frame {
+  view-transition-name: match;
+}
+:root:active-view-transition-type(open) .morph-home {
+  view-transition-name: crest-home;
+}
+:root:active-view-transition-type(open) .morph-away {
+  view-transition-name: crest-away;
+}
+::view-transition-old(head),
+::view-transition-old(tabs) {
+  display: none;
+}
+::view-transition-new(head),
+::view-transition-new(tabs) {
+  animation: none;
+}
+::view-transition-old(root) {
+  animation: page-out 90ms ease-out both;
+}
+::view-transition-new(root) {
+  animation: page-in 240ms var(--ease-out) 50ms both;
+}
+:root:active-view-transition-type(forward) {
+  --page: 28px;
+}
+:root:active-view-transition-type(back) {
+  --page: -28px;
+}
+::view-transition-group(match),
+::view-transition-group(crest-home),
+::view-transition-group(crest-away) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-drawer);
+}
+::view-transition-old(match),
+::view-transition-new(match) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation-duration: 260ms;
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--page, 0));
+  }
+}
+/* Tema: a página nova se abre em círculo a partir do botão (theme-toggle.tsx). */
+:root[data-theme-change]::view-transition-old(root),
+:root[data-theme-change]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 /* Cartaz do jogo */
@@ -473,6 +833,32 @@ html.light .stage-scene::after {
   }
   a:hover > .poster .crest {
     transform: translateY(-4px);
+  }
+}
+
+/* Detalhes abrem deslizando no celular; no computador ficam sempre abertos. */
+@media (max-width: 1023px) {
+  .more {
+    interpolate-size: allow-keywords;
+  }
+  .more::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      block-size 280ms var(--ease-out),
+      opacity 200ms ease-out,
+      content-visibility 280ms allow-discrete;
+  }
+  .more[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+  .more svg {
+    transition: rotate 280ms var(--ease-out);
+  }
+  .more[open] > summary svg {
+    rotate: 180deg;
   }
 }
 
@@ -650,7 +1036,32 @@ html.light .stage-scene::after {
   background: rgb(4 6 9 / 0.72);
 }
 .sheet[open] {
-  animation: swap 220ms var(--ease-out);
+  animation: sheet-in 220ms var(--ease-out);
+}
+.sheet[open]::backdrop {
+  animation: fade 200ms ease-out;
+}
+.sheet[data-leaving] {
+  animation: sheet-out 140ms ease-out forwards;
+}
+.sheet[data-leaving]::backdrop {
+  animation: fade-out 140ms ease-out forwards;
+}
+.sheet[data-instant],
+.sheet[data-instant]::backdrop {
+  animation: none;
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+}
+@keyframes sheet-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
 }
 @media (hover: hover) {
   .sheet .row:hover {
@@ -659,22 +1070,70 @@ html.light .stage-scene::after {
 }
 @media (max-width: 767px) {
   .sheet {
-    height: 100dvh;
+    --gap: calc(env(safe-area-inset-top, 0px) + 10px);
+    height: calc(100dvh - var(--gap));
     max-height: none;
-    margin: 0;
+    margin: var(--gap) 0 0;
     border: 0;
-    border-radius: 0;
-    padding-top: env(safe-area-inset-top, 0px);
+    border-radius: 18px 18px 0 0;
+  }
+  /* Sobe pouco em vez de vir de fora da tela: o campo já nasce focado, e o iOS rolaria atrás dele. */
+  .sheet[open] {
+    animation: sheet-up 340ms var(--ease-drawer);
+  }
+  .sheet[data-leaving] {
+    animation: sheet-down 220ms ease-out forwards;
+  }
+  .sheet[data-leaving]::backdrop {
+    animation-duration: 220ms;
+  }
+  /* Arrastar o topo para baixo fecha. */
+  .sheet-top {
+    touch-action: none;
+  }
+  .sheet-top::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--foreground) 30%, transparent);
+  }
+}
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(12%);
+  }
+}
+@keyframes sheet-down {
+  from {
+    transform: translateY(var(--from, 0));
+  }
+  to {
+    transform: translateY(100%);
   }
 }
 
+/* Menos movimento: nada desliza nem pulsa; o que explica uma troca vira uma passagem suave. */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
-  ::after {
+  ::after,
+  ::backdrop {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .stage[data-mode] .stage-scene[data-state="on"],
+  .sheet[open]:not([data-instant], [data-leaving]),
+  .peek {
+    animation-name: fade !important;
+    animation-duration: 180ms !important;
   }
 }
