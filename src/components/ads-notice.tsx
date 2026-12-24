@@ -36,7 +36,7 @@ export function AdsNotice() {
   return (
     <aside
       role="status"
-      className="fixed bottom-3 left-3 z-40 flex items-center gap-2 rounded-xl border bg-card py-1 pl-4 pr-1 text-sm shadow-[0_8px_24px_rgb(0_0_0/0.25)] max-lg:hidden"
+      className="toast fixed bottom-3 left-3 z-40 flex items-center gap-2 rounded-xl border bg-card py-1 pl-4 pr-1 text-sm shadow-[0_8px_24px_rgb(0_0_0/0.25)] max-lg:hidden"
     >
       <p>
         <strong className="font-semibold">Os anúncios mantêm o Pulso TV no ar.</strong>{" "}
