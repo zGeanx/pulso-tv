@@ -1,5 +1,6 @@
 import { Search, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { ActivePill } from "@/components/active-pill";
 import { cn } from "@/lib/utils";
 
 /** Ponto vermelho só para jogo que está acontecendo; canal usa "No ar". */
@@ -17,7 +18,7 @@ export function Live({
         className,
       )}
     >
-      <i className="size-2 shrink-0 rounded-full bg-live" />
+      <i className="live-dot" />
       {children}
     </span>
   );
@@ -123,7 +124,8 @@ export function Filters<T extends string | null>({
   label: string;
 }) {
   return (
-    <div className="rail" role="group" aria-label={label}>
+    <div className="rail pill-group relative [--rest:var(--card)]" role="group" aria-label={label}>
+      <ActivePill on={`${value} ${items.length}`} className="pill-over bg-primary" />
       {items.map((item) => (
         <button
           key={item.key ?? "todos"}
@@ -137,8 +139,8 @@ export function Filters<T extends string | null>({
               : "bg-card text-secondary hover:bg-muted",
           )}
         >
-          {item.label}
-          <span className="text-[13px] tabular-nums opacity-70">{item.count}</span>
+          <span className="relative z-2">{item.label}</span>
+          <span className="relative z-2 text-[13px] tabular-nums opacity-70">{item.count}</span>
         </button>
       ))}
     </div>
