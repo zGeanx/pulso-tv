@@ -64,7 +64,7 @@ function Index() {
             </Link>
           }
         >
-          <div className="rail">
+          <div className="rail posters">
             {next.events.map((event) => (
               <MatchPoster key={event.id} event={event} />
             ))}
@@ -87,7 +87,12 @@ function Index() {
             ))}
           </div>
         ) : (
-          <BrandGrid brands={threeRows(groupBrands(home.sportsCards))} live={home.liveByChannel} />
+          <div className="lights">
+            <BrandGrid
+              brands={threeRows(groupBrands(home.sportsCards))}
+              live={home.liveByChannel}
+            />
+          </div>
         )}
       </Section>
 
