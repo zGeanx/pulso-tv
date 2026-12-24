@@ -1,13 +1,7 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Layers3, Search, X } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { useGSAP } from "@gsap/react";
-import { ChannelCard } from "@/components/channel-card";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useChannels, useChannelCategories } from "@/hooks/use-api";
-import { filterChannels } from "@/lib/api";
-import { staggerEntrance } from "@/lib/motion";
+import { createFileRoute } from "@tanstack/react-router";
+import { BrandGrid } from "@/components/channel-cards";
+import { Bone, Empty, Filters, Retry, SearchField } from "@/components/pieces";
+import { useChannelBrowser } from "@/hooks/use-catalog";
 type ChannelSearch = {
   categoria?: string | undefined;
 };
@@ -31,224 +25,70 @@ export const Route = createFileRoute("/canais")({
   }),
   component: ChannelsPage,
 });
-const ALL_LABEL = "Todos";
-const PAGE_SIZE = 24;
 function ChannelsPage() {
-  const search = Route.useSearch();
-  const navigate = useNavigate({ from: "/canais" });
-  const { data: apiCategories = [] } = useChannelCategories();
-  const categoryNames = useMemo(
-    () => [ALL_LABEL, ...apiCategories.map((c) => c.name)],
-    [apiCategories],
-  );
-  const category =
-    search.categoria && (apiCategories.length === 0 || categoryNames.includes(search.categoria))
-      ? search.categoria
-      : ALL_LABEL;
-  const [query, setQuery] = useState("");
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const deferredQuery = useDeferredValue(query);
-  const gridRef = useRef<HTMLDivElement>(null);
-  const { data: channels = [], isLoading, isError, refetch } = useChannels();
-  const counts = useMemo(() => {
-    const map: Record<string, number> = { [ALL_LABEL]: channels.length };
-    for (const channel of channels) {
-      map[channel.category] = (map[channel.category] ?? 0) + 1;
-    }
-    return map;
-  }, [channels]);
-  const filtered = useMemo(() => {
-    const byCategory =
-      category === ALL_LABEL ? channels : channels.filter((ch) => ch.category === category);
-    return filterChannels(byCategory, deferredQuery);
-  }, [channels, category, deferredQuery]);
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [category, deferredQuery]);
-  const visible = filtered.slice(0, visibleCount);
-  function setCategory(next: string) {
-    void navigate({
-      search: { categoria: next === ALL_LABEL ? undefined : next },
-      replace: true,
-    });
-  }
-  useGSAP(
-    () => {
-      if (!gridRef.current || isLoading || visible.length === 0) return;
-      const items = gridRef.current.children;
-      if (items.length > 0) {
-        staggerEntrance(Array.from(items).slice(0, 16));
-      }
-    },
-    { scope: gridRef, dependencies: [category, deferredQuery, isLoading, visible.length] },
-  );
+  const browser = useChannelBrowser();
   return (
-    <div className="page-container py-8 lg:py-12">
-      <header className="flex flex-col gap-6 border-b border-border pb-6 lg:flex-row lg:items-end lg:justify-between lg:pb-8">
-        <div>
-          <p className="section-kicker flex items-center gap-2 text-primary">
-            <Layers3 className="size-3.5" aria-hidden="true" />
-            Catálogo de canais
-          </p>
-          <h1 className="mt-2 font-display text-3xl font-bold sm:mt-3 sm:text-5xl">
-            Todos os sinais,
-            <br />
-            em um só lugar.
-          </h1>
-          <p className="mt-3 max-w-xl text-sm text-muted-foreground sm:mt-4 sm:text-base">
-            Canais abertos, filmes, notícias, esportes e programação infantil em uma grade viva.
-          </p>
-        </div>
-
-        <div className="w-full lg:max-w-md">
-          <div className="relative flex items-center">
-            <Search
-              className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="h-11 w-full rounded-xl border border-border/80 bg-card/60 pl-10 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-all focus:border-primary focus:bg-card focus:ring-1 focus:ring-primary/40 sm:h-12"
-              placeholder="Buscar canal ou programa..."
-              aria-label="Buscar canal ou programa"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                className="absolute right-3 rounded-md p-1 text-muted-foreground hover:bg-card hover:text-foreground cursor-pointer"
-                aria-label="Limpar busca"
-              >
-                <X className="size-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <div className="py-5 sm:py-6">
+    <div className="wrap pt-6 lg:pt-10">
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <h1 className="wide text-[34px] font-semibold leading-none lg:text-5xl">Canais</h1>
+        <SearchField
+          value={browser.query}
+          onChange={browser.setQuery}
+          label="Canal ou programa"
+          className="lg:w-[340px]"
+        />
+      </div>
+      <div className="mb-8 mt-5">
+        <Filters
+          label="Filtrar por categoria"
+          items={[
+            { key: null as string | null, label: "Todos", count: browser.total },
+            ...browser.categories.map(({ name, count }) => ({ key: name, label: name, count })),
+          ]}
+          value={browser.category}
+          onPick={browser.setCategory}
+        />
+      </div>
+      {browser.loading ? (
         <div
-          className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
-          role="tablist"
-          aria-label="Categorias de canais"
+          className="grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-4 md:gap-4"
+          aria-busy="true"
+          aria-label="Carregando"
         >
-          {categoryNames.map((item) => {
-            const isSelected = category === item;
-            return (
-              <button
-                key={item}
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setCategory(item)}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer ${
-                  isSelected
-                    ? "bg-primary font-semibold text-primary-foreground shadow-sm shadow-primary/20 scale-[1.02]"
-                    : "border border-border/80 bg-card/60 text-muted-foreground hover:border-primary/50 hover:bg-card hover:text-foreground"
-                }`}
-              >
-                <span>{item}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-display text-[11px] tabular-nums ${
-                    isSelected
-                      ? "bg-primary-foreground/20 text-primary-foreground"
-                      : "bg-secondary/80 text-muted-foreground"
-                  }`}
-                >
-                  {counts[item] ?? 0}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between border-b border-border pb-3.5">
-        <div className="flex items-center gap-2">
-          <span className="font-display text-sm font-semibold text-foreground">
-            {category === ALL_LABEL ? "Todos os canais" : category}
-          </span>
-          {deferredQuery && (
-            <span className="text-xs text-muted-foreground">
-              · filtrado por &ldquo;
-              <span className="text-foreground font-medium">{deferredQuery}</span>&rdquo;
-            </span>
-          )}
-        </div>
-        {!isLoading && (
-          <span className="font-display text-xs tabular-nums text-muted-foreground">
-            {filtered.length} {filtered.length === 1 ? "canal" : "canais"}
-          </span>
-        )}
-      </div>
-
-      {isLoading && (
-        <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
-              <Skeleton className="aspect-video w-full rounded-none" />
-              <div className="p-4 space-y-2.5">
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-3 w-1/2" />
-                <div className="pt-2 border-t border-border/30">
-                  <Skeleton className="h-3 w-1/3" />
-                </div>
-              </div>
-            </div>
+          {Array.from({ length: 6 }, (_, i) => (
+            <Bone key={i} className="col-span-2 h-[150px] md:h-[230px]" />
           ))}
         </div>
-      )}
-
-      {isError && (
-        <div className="py-20 text-center">
-          <h2 className="font-display text-xl font-semibold">
-            Não foi possível carregar os canais
-          </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Verifique sua conexão e tente novamente.
-          </p>
+      ) : browser.error ? (
+        <Empty title="Os canais não carregaram" text="Verifique sua conexão e tente de novo.">
+          <Retry onClick={browser.refetch} />
+        </Empty>
+      ) : browser.brands.length === 0 ? (
+        <Empty
+          title="Nenhum canal com esse nome"
+          text="Tente outro termo ou escolha outra categoria."
+        >
           <button
-            onClick={() => refetch()}
-            className="mt-4 text-sm text-primary underline-offset-4 hover:underline cursor-pointer"
+            type="button"
+            onClick={() => browser.setQuery("")}
+            className="btn btn-primary press"
           >
-            Tentar novamente
+            Limpar busca
           </button>
-        </div>
-      )}
-
-      {!isLoading && !isError && filtered.length > 0 && (
+        </Empty>
+      ) : (
         <>
-          <div
-            ref={gridRef}
-            className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-          >
-            {visible.map((channel) => (
-              <ChannelCard key={channel.id} channel={channel} />
-            ))}
-          </div>
-          {visible.length < filtered.length && (
-            <div className="mt-10 flex flex-col items-center justify-center gap-2">
-              <Button
-                variant="outline"
-                size="lg"
-                onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-                className="rounded-xl border-border/80 bg-card/60 px-6 font-medium hover:border-primary/50 hover:bg-card cursor-pointer"
-              >
-                Carregar mais {Math.min(PAGE_SIZE, filtered.length - visible.length)} canais
-              </Button>
-              <span className="text-xs text-muted-foreground font-display tabular-nums">
-                Exibindo {visible.length} de {filtered.length} canais
-              </span>
-            </div>
+          <BrandGrid brands={browser.brands} live={browser.live} />
+          {browser.hidden > 0 && (
+            <button
+              type="button"
+              onClick={browser.showMore}
+              className="btn press mx-auto mt-10 flex"
+            >
+              Mostrar mais canais
+            </button>
           )}
         </>
-      )}
-
-      {!isLoading && !isError && filtered.length === 0 && (
-        <div className="py-20 text-center">
-          <h2 className="font-display text-xl font-semibold">Nenhum canal encontrado</h2>
-          <p className="mt-2 text-sm text-muted-foreground">Tente outro termo ou categoria.</p>
-        </div>
       )}
     </div>
   );
