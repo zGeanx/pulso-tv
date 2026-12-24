@@ -9,58 +9,34 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 import appCss from "../styles.css?url";
+import { AdsNotice } from "../components/ads-notice";
+import { Empty, Retry } from "../components/pieces";
 import { PulsoShell } from "../components/pulso-shell";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Página não encontrada</h2>
-        <p className="mt-2 text-sm text-muted-foreground">Essa página não existe ou foi movida.</p>
-        <div className="mt-6">
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Voltar ao início
-          </Link>
-        </div>
-      </div>
-    </div>
+    <Empty title="Esta página não existe" text="O endereço mudou ou foi digitado errado.">
+      <Link to="/" className="btn btn-primary press">
+        Ir para o início
+      </Link>
+    </Empty>
   );
 }
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   console.error(error);
   const router = useRouter();
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          Esta página não carregou
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Algo deu errado. Tente de novo ou volte ao início.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
-            onClick={() => {
-              router.invalidate();
-              reset();
-            }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Tentar novamente
-          </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
-            Voltar ao início
-          </a>
-        </div>
-      </div>
-    </div>
+    <Empty title="Esta página não carregou" text="Tente de novo ou volte ao início.">
+      <Retry
+        onClick={() => {
+          router.invalidate();
+          reset();
+        }}
+      />
+      <a href="/" className="btn press">
+        Ir para o início
+      </a>
+    </Empty>
   );
 }
 export const Route = createRootRouteWithContext<{
@@ -75,16 +51,7 @@ export const Route = createRootRouteWithContext<{
           "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
       },
       { name: "color-scheme", content: "dark light" },
-      {
-        name: "theme-color",
-        content: "#141916",
-        media: "(prefers-color-scheme: dark)",
-      },
-      {
-        name: "theme-color",
-        content: "#f7faf8",
-        media: "(prefers-color-scheme: light)",
-      },
+      { name: "theme-color", content: "#0b0e13" },
       { title: "Pulso TV" },
       { name: "description", content: "TV aberta, canais e transmissões ao vivo." },
       { name: "author", content: "Pulso TV" },
@@ -100,7 +67,7 @@ export const Route = createRootRouteWithContext<{
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Space+Grotesk:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&display=swap",
       },
       { rel: "icon", href: "/favicon.ico?v=2", sizes: "any" },
       { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png?v=2" },
@@ -122,12 +89,6 @@ function RootShell({ children }: { children: ReactNode }) {
       <body>
         {children}
         <script
-          src="https://quge5.com/88/tag.min.js"
-          data-zone="300616"
-          async
-          data-cfasync="false"
-        />
-        <script
           dangerouslySetInnerHTML={{
             __html:
               'if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").catch(function(error){console.error(error)})}',
@@ -145,6 +106,7 @@ function RootComponent() {
       <PulsoShell>
         <Outlet />
       </PulsoShell>
+      <AdsNotice />
     </QueryClientProvider>
   );
 }
