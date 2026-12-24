@@ -56,6 +56,19 @@ Canais são revalidados a cada 5 minutos. A agenda atualiza a cada 30 segundos c
 
 `src/lib/ads.ts` carrega a MultiTag do Monetag depois da hidratação e limita as abas: depois de uma, a próxima só pode abrir passados 8 minutos no celular ou 4 no desktop (`PAUSE_MINUTES`). A contagem fica em `localStorage` na chave `pulso-ad-last` e vale entre páginas. O limite cobre as abas abertas por toque no site; os players incorporados têm anúncios próprios, fora do nosso controle. Se um bloqueador impedir a MultiTag, `src/components/ads-notice.tsx` mostra um aviso com botão de fechar: só no computador, fora das páginas de vídeo e no máximo uma vez a cada 7 dias (chave `pulso-adblock-notice`). `public/sw.js` é o service worker de notificações do Monetag.
 
+## Movimento
+
+Tudo é CSS e API do navegador, sem biblioteca. As curvas ficam em `src/styles.css` e `src/lib/motion.ts`.
+
+- **Palco:** na primeira visita a cor de cada time entra pelo lado dele e os refletores acendem. Trocar de jogo varre a tela com a cor nova; no celular dá para trocar arrastando (`src/hooks/use-drag.ts`).
+- **Páginas:** `src/lib/page-transition.ts` escolhe a transição. Abrir um jogo faz a arte tocada virar o player. Trocar de canal dentro de `/canal` e `/evento` é seco de propósito, e a busca aberta pelo teclado também.
+- **Cartões:** na home, sobem para o lugar ao entrar na tela, presos à rolagem. Navegador sem suporte mostra tudo pronto.
+- **Movimento reduzido:** com essa opção ligada no aparelho, nada desliza nem pulsa.
+
+Gestos escutam o próprio elemento, nunca `window` ou `document`: ali o limite de anúncios trataria o toque como um anúncio.
+
+A marca está em `public/icon.svg`, que acompanha o tema do navegador, e em `src/components/logo.tsx`, que acompanha o do site. Mudou uma, mude a outra, gere os PNGs e o `.ico` de novo e aumente o `?v=` em `src/routes/__root.tsx`.
+
 ## Stack
 
 React 19, TanStack Start, TanStack Router e TanStack Query, Vite 8, Tailwind CSS 4 e Nitro com preset `cloudflare-module`. O alias `@/` aponta para `src/`. TypeScript está em modo estrito.
