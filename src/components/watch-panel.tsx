@@ -1,6 +1,7 @@
 import { Link, useMatches, useParams } from "@tanstack/react-router";
 import { Trophy } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ActivePill } from "@/components/active-pill";
 import { ChannelLogo } from "@/components/channel-logo";
 import { Bone, Empty, SearchField } from "@/components/pieces";
 import { TeamCrest } from "@/components/team-crest";
@@ -217,7 +218,11 @@ export function WatchPanel() {
   return (
     <aside className="watch-panel" aria-label="Jogos e canais">
       <div className="watch-tabs px-4 pb-2 pt-3 lg:px-3">
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-card p-1" role="group">
+        <div
+          className="pill-group relative grid grid-cols-2 gap-1 rounded-xl bg-card p-1"
+          role="group"
+        >
+          <ActivePill on={tab} className="bg-muted" />
           {TABS.map(({ key, label }) => (
             <button
               key={key}
@@ -235,7 +240,7 @@ export function WatchPanel() {
                   panel.getBoundingClientRect().top - parseFloat(getComputedStyle(tabs).top);
                 if (gone < 0) window.scrollBy(0, gone);
               }}
-              className="press flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium text-secondary aria-pressed:bg-muted aria-pressed:text-foreground lg:h-9"
+              className="press relative flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium text-secondary aria-pressed:bg-muted aria-pressed:text-foreground lg:h-9"
             >
               {label}
               <span className="text-[13px] tabular-nums text-muted-foreground">
