@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useState, type CSSProperties } from "react";
+import { ActivePill } from "@/components/active-pill";
 import { ChannelLogo } from "@/components/channel-logo";
 import { Lit } from "@/components/match-cards";
 import { MediaImage } from "@/components/media-image";
@@ -32,7 +33,10 @@ function ChannelArt({
   const program = programNow(channel, now);
   const image = program?.image;
   return (
-    <span className="night relative block aspect-video overflow-hidden rounded-xl bg-card">
+    <span
+      data-morph=""
+      className="night relative block aspect-video overflow-hidden rounded-xl bg-card"
+    >
       {event ? (
         <>
           <Lit event={event} />
@@ -48,7 +52,7 @@ function ChannelArt({
           <MediaImage
             src={image}
             alt=""
-            className="absolute inset-0"
+            className="peek absolute inset-0"
             imgClassName="object-cover"
             fallback={<span />}
           />
@@ -137,8 +141,8 @@ function BrandCard({ brand, live }: { brand: Brand; live: LiveMap }) {
         params={{ channelId: shown.id }}
         className="press grid flex-1 grid-cols-[44%_minmax(0,1fr)] items-center gap-3 sm:gap-4"
       >
-        <ChannelArt channel={shown} event={event} now={now} />
-        <span className="min-w-0 pr-1">
+        <ChannelArt key={shown.id} channel={shown} event={event} now={now} />
+        <span key={`${shown.id} texto`} className="peek min-w-0 pr-1">
           <h3 className="wide truncate text-[17px] font-semibold sm:text-xl">
             {channelName(shown)}
           </h3>
@@ -151,10 +155,11 @@ function BrandCard({ brand, live }: { brand: Brand; live: LiveMap }) {
         </span>
       </Link>
       <div
-        className="brand-keys"
+        className="brand-keys pill-group relative"
         style={{ "--n": channels.length } as CSSProperties}
         data-many={channels.length > 6}
       >
+        <ActivePill on={`${shown.id} ${channels.length}`} className="pill-over brand-pill" />
         {channels.map((channel) => {
           const label = `${channelName(channel)}: ${programLine(channel, now)}`;
           return (
@@ -169,8 +174,8 @@ function BrandCard({ brand, live }: { brand: Brand; live: LiveMap }) {
               onFocus={() => setPeek(channel.id)}
               className="brand-key press"
             >
-              {channelNumber(channel)}
-              {live.has(channel.id) && <i className="size-1.5 rounded-full bg-live" />}
+              <span className="relative z-2">{channelNumber(channel)}</span>
+              {live.has(channel.id) && <i className="relative z-2 size-1.5 rounded-full bg-live" />}
             </Link>
           );
         })}
