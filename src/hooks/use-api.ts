@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useHydrated } from "@tanstack/react-router";
 import {
   fetchChannelCategories,
   fetchChannels,
@@ -22,7 +23,6 @@ import {
 } from "@/lib/merge-catalog";
 import {
   composeSportsWithAbsorbed,
-  fetchMergedSearch,
   fetchPulsoEmbeds,
   fetchPulsoMatches,
   sliceSports,
@@ -260,23 +260,30 @@ function getMemoizedMergedSports(
     return result;
   }
 }
+/**
+ * O catálogo salvo no navegador pode chegar antes de um pedaço da página terminar de hidratar, e aí
+ * ele não bateria com o HTML do servidor. useHydrated é falso até o próprio componente hidratar.
+ */
 export function useChannels() {
+  const hydrated = useHydrated();
   const embeds = usePulsoEmbeds();
   const reidos = useReidosChannels();
   const result = useMemo(() => {
-    if (!embeds.data && !reidos.data) return undefined;
+    if (!hydrated || (!embeds.data && !reidos.data)) return undefined;
     return getMemoizedMergedChannels(
       Array.isArray(reidos.data) ? reidos.data : EMPTY_CHANNELS,
       Array.isArray(embeds.data) ? embeds.data : EMPTY_EMBEDS,
     );
-  }, [embeds.data, reidos.data]);
+  }, [hydrated, embeds.data, reidos.data]);
   const failed = embeds.isError && reidos.isError;
-  const isComplete = !embeds.isPending && !reidos.isPending;
+  const isComplete = hydrated && !embeds.isPending && !reidos.isPending;
   return {
     data: result?.channels,
     absorbed: result?.absorbed,
     isLoading: result === undefined && !failed,
     isError: result === undefined && failed,
+    /** Ao menos uma das fontes falhou, mesmo que a outra tenha respondido. */
+    hasFailure: embeds.isError || reidos.isError,
     isComplete,
     refetch: () => Promise.all([embeds.refetch(), reidos.refetch()]),
   };
@@ -327,9 +334,10 @@ export function useChannelCategories() {
     "reidos_categories",
     remote.data !== undefined,
   );
+  const hydrated = useHydrated();
   const channels = useChannels();
   const data = useMemo(() => {
-    if (remote.data && remote.data.length > 0) return remote.data;
+    if (hydrated && remote.data && remote.data.length > 0) return remote.data;
     const derived: {
       id: number;
       name: string;
@@ -341,7 +349,7 @@ export function useChannelCategories() {
       derived.push({ id: derived.length, name: channel.category });
     }
     return derived;
-  }, [remote.data, channels.data]);
+  }, [hydrated, remote.data, channels.data]);
   return { ...remote, data };
 }
 const SOON_WINDOW_SECONDS = 30 * 60;
@@ -365,6 +373,7 @@ export function sportsRefetchInterval(
   return startingSoon ? 60000 : 5 * 60000;
 }
 export function useSports(params: SportsParams = {}) {
+  const hydrated = useHydrated();
   const matches = usePulsoMatches();
   const embeds = usePulsoEmbeds();
   const reidos = useReidosSports();
@@ -374,13 +383,13 @@ export function useSports(params: SportsParams = {}) {
   const limit = params.limit;
   const offset = params.offset;
   const baseResult = useMemo(() => {
-    if (!matches.data && !reidos.data) return undefined;
+    if (!hydrated || (!matches.data && !reidos.data)) return undefined;
     return getMemoizedMergedSports(
       Array.isArray(reidos.data) ? reidos.data : EMPTY_SPORTS,
       Array.isArray(matches.data) ? matches.data : EMPTY_MATCHES,
       Array.isArray(embeds.data) ? embeds.data : EMPTY_EMBEDS,
     );
-  }, [matches.data, embeds.data, reidos.data]);
+  }, [hydrated, matches.data, embeds.data, reidos.data]);
   const events = useMemo(() => {
     if (!baseResult) return undefined;
     if (!status && !category && !search && limit == null && offset == null) {
@@ -395,13 +404,15 @@ export function useSports(params: SportsParams = {}) {
     });
   }, [baseResult, status, category, search, limit, offset]);
   const failed = matches.isError && reidos.isError;
-  const isComplete = !matches.isPending && !reidos.isPending;
+  const isComplete = hydrated && !matches.isPending && !reidos.isPending;
   return {
     data: events,
     absorbed: baseResult?.absorbed,
     slugToId: baseResult?.slugToId,
     isLoading: baseResult === undefined && !failed,
     isError: baseResult === undefined && failed,
+    /** Ao menos uma das fontes falhou, mesmo que a outra tenha respondido. */
+    hasFailure: matches.isError || reidos.isError,
     isComplete,
     refetch: () => Promise.all([matches.refetch(), embeds.refetch(), reidos.refetch()]),
   };
@@ -423,13 +434,4 @@ export function useSport(id: string) {
     isError: Boolean(id) && !event && sports.isComplete && !sports.isLoading,
     refetch: sports.refetch,
   };
-}
-export function useSearch(query: string) {
-  return useQuery({
-    queryKey: ["search", query],
-    queryFn: () => fetchMergedSearch(query),
-    enabled: query.trim().length >= 2,
-    staleTime: 30000,
-    retry: 0,
-  });
 }
