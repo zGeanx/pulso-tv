@@ -1,12 +1,10 @@
 import {
   fetchChannel,
   fetchChannels,
-  fetchSearch,
   fetchSport,
   fetchSports,
   sortEvents,
   type ApiChannel,
-  type ApiSearchResult,
   type ApiSportEvent,
   type SportsParams,
 } from "@/lib/api";
@@ -310,52 +308,4 @@ export async function fetchMergedChannel(id: string): Promise<ApiChannel> {
   const embeds = pulso.status === "fulfilled" ? pulso.value : [];
   const { channels } = mergeChannelLists([reidos.value], embeds, { includeUnmatched: false });
   return channels[0] ?? reidos.value;
-}
-export async function fetchMergedSearch(query: string): Promise<ApiSearchResult> {
-  const needle = query.trim().toLocaleLowerCase("pt-BR");
-  const [remote, matchesResult, embedsResult] = await Promise.allSettled([
-    fetchSearch(query),
-    fetchPulsoMatches(),
-    fetchPulsoEmbeds(),
-  ]);
-  if (
-    remote.status === "rejected" &&
-    matchesResult.status === "rejected" &&
-    embedsResult.status === "rejected"
-  ) {
-    throw remote.reason;
-  }
-  const base =
-    remote.status === "fulfilled"
-      ? remote.value
-      : { channels: [] as ApiChannel[], events: [] as ApiSportEvent[] };
-  const matches = matchesResult.status === "fulfilled" ? matchesResult.value : [];
-  const embeds = embedsResult.status === "fulfilled" ? embedsResult.value : [];
-  const eventsMerged = mergeSportEvents(base.events, matches, {
-    includeUnmatched: false,
-    channels: embeds,
-  });
-  const eventsSolo = mergeSportEvents([], matches, { channels: embeds });
-  const events = [
-    ...eventsMerged.events,
-    ...eventsSolo.events.filter((event) => {
-      const eventSlug = pulsoSlug(event.id);
-      if (!eventSlug) return false;
-      const match = matches.find((item) => item.slug === eventSlug);
-      if (!match || eventsMerged.absorbed.has(match.id)) return false;
-      return eventSearchBlob(event).includes(needle);
-    }),
-  ];
-  const channelsMerged = mergeChannelLists(base.channels, embeds, { includeUnmatched: false });
-  const channelsSolo = mergeChannelLists([], embeds);
-  const channels = [
-    ...channelsMerged.channels,
-    ...channelsSolo.channels.filter((channel) => {
-      const channelSlug = pulsoSlug(channel.id);
-      if (!channelSlug || channelsMerged.absorbed.has(channelSlug)) return false;
-      const blob = `${channel.name} ${channel.category}`.toLocaleLowerCase("pt-BR");
-      return blob.includes(needle);
-    }),
-  ];
-  return { channels, events };
 }
