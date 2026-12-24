@@ -1,274 +1,257 @@
-import { Check, ChevronDown, Link2, Maximize2, Minimize2, Share2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  Maximize2,
+  Minimize2,
+  RefreshCw,
+  Share2,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ApiEmbed } from "@/lib/api";
-interface WatchPlayerProps {
-  title: string;
-  embeds: ApiEmbed[];
-  theaterMode?: boolean;
-  onToggleTheater?: () => void;
+import { cn } from "@/lib/utils";
+
+const DEFAULT_ALLOW = "autoplay; fullscreen; picture-in-picture";
+
+function allowPolicy(embed: ApiEmbed): string {
+  const tokens = `${DEFAULT_ALLOW}; ${embed.allow ?? ""}`.split(";").map((token) => token.trim());
+  return [...new Set(tokens.filter(Boolean))].join("; ");
 }
-const DEFAULT_IFRAME_ALLOW = "autoplay; fullscreen; picture-in-picture";
-const MAX_MENU_HEIGHT = 320;
-const MENU_OFFSET = 6;
-const VIEWPORT_GAP = 12;
-function optionLabel(embed: ApiEmbed) {
-  const parts = [embed.provider, embed.quality].filter((part) => part.trim().length > 0);
-  return parts.join(" · ");
+
+/**
+ * "Sinal 3 · SporTV 2 · HD". As fontes trazem nomes internos ("ESPN [REDCNSD]", "Servidor
+ * Premium · Opção 2") que não ajudam ninguém a escolher, então só canal e qualidade ficam.
+ */
+function sourceLabel(embed: ApiEmbed, index: number, title: string): string {
+  const provider = embed.provider
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, "")
+    .replace(/\b(servidor premium|player|embed)\b/gi, "")
+    .replace(/op[çc][ãa]o\s*\d*/gi, "")
+    .replace(/^[\s·-]+|[\s·-]+$/g, "");
+  const quality = /\b(4k|uhd|fhd|full hd|hd|sd)\b/i.exec(`${embed.quality} ${embed.provider}`)?.[1];
+  const named = provider.toLowerCase() === title.toLowerCase() ? "" : provider;
+  return [`Sinal ${index + 1}`, named, quality?.toUpperCase().replace("FULL HD", "FHD")]
+    .filter(Boolean)
+    .join(" · ");
 }
-function iframeAllow(embed: ApiEmbed): string {
-  const extra = embed.allow?.trim();
-  if (!extra) return DEFAULT_IFRAME_ALLOW;
-  const seen = new Set<string>();
-  const parts: string[] = [];
-  for (const token of `${DEFAULT_IFRAME_ALLOW}; ${extra}`.split(";")) {
-    const value = token.trim();
-    if (!value) continue;
-    const key = value.toLocaleLowerCase("en-US");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    parts.push(value);
-  }
-  return parts.join("; ");
-}
+
+/** Fora de https (o celular abrindo pelo IP da rede) a API de área de transferência não existe. */
 async function copyText(value: string) {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-    return;
-  }
+  if (navigator.clipboard) return navigator.clipboard.writeText(value);
   const field = document.createElement("textarea");
   field.value = value;
-  field.setAttribute("readonly", "");
-  field.style.position = "fixed";
-  field.style.left = "-9999px";
-  document.body.appendChild(field);
+  field.readOnly = true;
+  field.style.cssText = "position:fixed;left:-9999px";
+  document.body.append(field);
   field.select();
   document.execCommand("copy");
-  document.body.removeChild(field);
+  field.remove();
 }
-export function WatchPlayer({ title, embeds, theaterMode, onToggleTheater }: WatchPlayerProps) {
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [open, setOpen] = useState(false);
-  const [menuAbove, setMenuAbove] = useState(false);
-  const [menuMaxHeight, setMenuMaxHeight] = useState(MAX_MENU_HEIGHT);
+
+type Player = ReturnType<typeof usePlayer>;
+
+/**
+ * Sinal escolhido, modo cinema (tecla T), copiar embed e compartilhar. O sinal é guardado pelo
+ * endereço: a agenda se atualiza sozinha e pode mudar a ordem, e trocar o iframe reiniciaria o
+ * vídeo no meio do jogo. `settled` = todas as fontes responderam e a ordem já é a definitiva.
+ */
+export function usePlayer(title: string, embeds: ApiEmbed[], settled: boolean) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const [cinema, setCinema] = useState(false);
   const [copied, setCopied] = useState<"embed" | "share" | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const listId = useId();
-  const activeIndex = selectedIndex < embeds.length ? selectedIndex : 0;
-  const current = embeds[activeIndex];
-  function placeMenu() {
-    const rect = boxRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const header = document.querySelector("header");
-    const topInset = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
-    const mobileNav = document.querySelector('nav[aria-label="Navegação mobile"]');
-    const navRect = mobileNav?.getBoundingClientRect();
-    const bottomInset =
-      navRect && navRect.height > 0 ? Math.max(0, window.innerHeight - navRect.top) : 0;
-    const below = window.innerHeight - bottomInset - rect.bottom - MENU_OFFSET - VIEWPORT_GAP;
-    const above = rect.top - topInset - MENU_OFFSET - VIEWPORT_GAP;
-    const openAbove = below < 220 && above > below;
-    const room = openAbove ? above : below;
-    setMenuAbove(openAbove);
-    setMenuMaxHeight(Math.min(MAX_MENU_HEIGHT, Math.max(72, Math.floor(room))));
-  }
+  const index = Math.max(
+    0,
+    embeds.findIndex((embed) => embed.embed_url === picked),
+  );
+  const current = embeds[index];
+  const select = (to: number) => setPicked(embeds[to]?.embed_url ?? null);
   useEffect(() => {
-    if (!open) return;
-    const onReposition = () => placeMenu();
-    window.addEventListener("scroll", onReposition, { passive: true });
-    window.addEventListener("resize", onReposition);
-    const list = listRef.current;
-    const selectedOption = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (list && selectedOption) {
-      const itemTop = selectedOption.offsetTop;
-      const itemBottom = itemTop + selectedOption.offsetHeight;
-      if (itemTop < list.scrollTop) {
-        list.scrollTop = itemTop;
-      } else if (itemBottom > list.scrollTop + list.clientHeight) {
-        list.scrollTop = itemBottom - list.clientHeight;
-      }
-    }
-    return () => {
-      window.removeEventListener("scroll", onReposition);
-      window.removeEventListener("resize", onReposition);
-    };
-  }, [open, activeIndex]);
+    if (settled && !picked && current) setPicked(current.embed_url);
+  }, [settled, picked, current]);
   useEffect(() => {
-    function onPointer(event: MouseEvent) {
-      if (!boxRef.current?.contains(event.target as Node)) setOpen(false);
-    }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-      if (
-        (event.key === "t" || event.key === "T") &&
-        !["INPUT", "TEXTAREA"].includes((event.target as HTMLElement)?.tagName)
-      ) {
-        onToggleTheater?.();
+      if (event.key.toLowerCase() !== "t" || event.ctrlKey || event.metaKey) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select")) {
+        return;
       }
+      setCinema((on) => !on);
     }
-    document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, onToggleTheater]);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(null), 1600);
     return () => window.clearTimeout(timer);
   }, [copied]);
-  async function copyEmbed() {
-    if (!current) return;
-    await copyText(current.embed_url);
-    setCopied("embed");
-  }
-  async function sharePage() {
-    const url = window.location.href;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title, url });
+  return {
+    title,
+    sources: embeds,
+    index,
+    current,
+    cinema,
+    copied,
+    select,
+    nextSource: () => select((index + 1) % embeds.length),
+    toggleCinema: () => setCinema((on) => !on),
+    copyEmbed: async () => {
+      if (!current) return;
+      await copyText(current.embed_url);
+      setCopied("embed");
+    },
+    share: async () => {
+      const url = window.location.href;
+      if (navigator.share) {
+        await navigator.share({ title, url }).catch(() => undefined);
         return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
       }
-    }
-    await copyText(url);
-    setCopied("share");
-  }
+      await copyText(url);
+      setCopied("share");
+    },
+  };
+}
+
+export function PlayerFrame({ player }: { player: Player }) {
+  const { current, title, index } = player;
   return (
-    <div className="w-full">
-      <div
-        className={`relative overflow-hidden rounded-xl bg-black border border-border/80 shadow-2xl transition-[max-height,max-width,border-color,box-shadow] duration-300 ease-[var(--ease-out)] ${theaterMode ? "aspect-video w-full max-h-[82vh] mx-auto" : "aspect-video w-full"}`}
-      >
-        {current ? (
-          <iframe
-            key={current.embed_url}
-            src={current.embed_url}
-            title={`${title} — ${optionLabel(current)}`}
-            allow={iframeAllow(current)}
-            allowFullScreen
-            className="absolute inset-0 h-full w-full border-0"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            Nenhuma fonte disponível
-          </div>
-        )}
-      </div>
-
-      {embeds.length > 0 && current && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div ref={boxRef} className="relative">
-            <button
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={open}
-              aria-controls={listId}
-              aria-label="Escolher servidor de transmissão"
-              onClick={() => {
-                if (!open) placeMenu();
-                setOpen((value) => !value);
-              }}
-              className="inline-flex min-h-10 max-w-[18rem] items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-card/60 px-3 text-xs sm:text-sm transition-colors hover:border-primary hover:bg-card cursor-pointer shadow-sm"
-            >
-              <span className="truncate font-medium">{optionLabel(current)}</span>
-              <ChevronDown
-                className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
-                aria-hidden="true"
-              />
-            </button>
-
-            {open && (
-              <ul
-                ref={listRef}
-                id={listId}
-                role="listbox"
-                aria-label="Servidores de transmissão"
-                style={{ maxHeight: menuMaxHeight }}
-                className={`absolute left-0 z-30 w-max min-w-full max-w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border/80 bg-popover/95 backdrop-blur-md py-1.5 shadow-xl ${menuAbove ? "dropdown-pop-up bottom-[calc(100%+0.35rem)]" : "dropdown-pop top-[calc(100%+0.35rem)]"}`}
-              >
-                {embeds.map((embed, index) => {
-                  const selected = index === activeIndex;
-                  return (
-                    <li key={embed.embed_url} role="presentation">
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        onClick={() => {
-                          setSelectedIndex(index);
-                          setOpen(false);
-                        }}
-                        className={`flex min-h-9 w-full items-center px-3 text-left text-xs sm:text-sm transition-colors cursor-pointer ${
-                          selected
-                            ? "bg-primary text-primary-foreground font-semibold"
-                            : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                        }`}
-                      >
-                        <span className="truncate">{optionLabel(embed)}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {onToggleTheater && (
-              <button
-                type="button"
-                onClick={onToggleTheater}
-                className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs transition-colors cursor-pointer ${
-                  theaterMode
-                    ? "border-primary bg-primary/15 text-primary font-medium shadow-sm"
-                    : "border-border/80 bg-card/60 text-muted-foreground hover:border-primary/50 hover:bg-card hover:text-foreground"
-                }`}
-                title={theaterMode ? "Sair do modo cinema [T]" : "Modo cinema [T]"}
-              >
-                {theaterMode ? (
-                  <Minimize2 className="size-3.5" />
-                ) : (
-                  <Maximize2 className="size-3.5" />
-                )}
-                <span className="hidden sm:inline">
-                  {theaterMode ? "Modo normal" : "Modo cinema"}
-                </span>
-                <span className="hidden rounded bg-background/80 px-1 py-0.2 text-[10px] font-mono text-muted-foreground lg:inline">
-                  T
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void copyEmbed()}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border/80 bg-card/60 px-3 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-card hover:text-foreground cursor-pointer shadow-sm"
-            >
-              {copied === "embed" ? (
-                <Check className="size-3.5 text-primary" />
-              ) : (
-                <Link2 className="size-3.5" />
-              )}
-              {copied === "embed" ? "Copiado" : "Copiar embed"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void sharePage()}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border/80 bg-card/60 px-3 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-card hover:text-foreground cursor-pointer shadow-sm"
-            >
-              {copied === "share" ? (
-                <Check className="size-3.5 text-primary" />
-              ) : (
-                <Share2 className="size-3.5" />
-              )}
-              {copied === "share" ? "Link copiado" : "Compartilhar"}
-            </button>
-          </div>
-        </div>
+    <div className="watch-frame aspect-video w-full bg-black" data-cinema={player.cinema}>
+      {current ? (
+        <iframe
+          key={current.embed_url}
+          src={current.embed_url}
+          title={`${title}, ${sourceLabel(current, index, title)}`}
+          allow={allowPolicy(current)}
+          allowFullScreen
+          className="absolute inset-0 size-full border-0"
+        />
+      ) : (
+        <p className="absolute inset-0 grid place-items-center px-6 text-center text-white/75">
+          Nenhum sinal disponível por enquanto
+        </p>
       )}
     </div>
+  );
+}
+
+interface Neighbor {
+  kind: "canal" | "evento";
+  id: string;
+  name: string;
+}
+
+function Step({ to, back }: { to: Neighbor | undefined; back?: boolean }) {
+  if (!to) return null;
+  const Icon = back ? ChevronLeft : ChevronRight;
+  const label = `${back ? "Anterior" : "Próximo"}: ${to.name}`;
+  const props = { "aria-label": label, title: label, className: cn(tool, "w-11 px-0") };
+  return to.kind === "canal" ? (
+    <Link to="/canal/$channelId" params={{ channelId: to.id }} resetScroll={false} {...props}>
+      <Icon className="size-5" />
+    </Link>
+  ) : (
+    <Link to="/evento/$eventId" params={{ eventId: to.id }} resetScroll={false} {...props}>
+      <Icon className="size-5" />
+    </Link>
+  );
+}
+
+const tool =
+  "press flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-card px-3.5 text-sm font-medium text-secondary hover:bg-muted hover:text-foreground";
+
+/** Sinal, zapping e partilha. "Trocar sinal" é o que a pessoa quer quando o vídeo trava. */
+export function PlayerTools({
+  player,
+  previous,
+  following,
+}: {
+  player: Player;
+  previous: Neighbor | undefined;
+  following: Neighbor | undefined;
+}) {
+  const Cinema = player.cinema ? Minimize2 : Maximize2;
+  return (
+    <div className="watch-tools flex flex-wrap items-center gap-2 px-4 lg:px-0">
+      {player.sources.length > 0 && (
+        <select
+          aria-label="Sinal da transmissão"
+          value={player.index}
+          onChange={(event) => player.select(Number(event.target.value))}
+          className="source-select press h-11 flex-1 rounded-lg bg-card pl-3.5 font-medium hover:bg-muted sm:max-w-56 lg:text-sm"
+        >
+          {player.sources.map((source, index) => (
+            <option key={`${source.embed_url}${index}`} value={index}>
+              {sourceLabel(source, index, player.title)}
+            </option>
+          ))}
+        </select>
+      )}
+      {player.sources.length > 1 && (
+        <button
+          type="button"
+          onClick={player.nextSource}
+          className="btn btn-primary press h-11 gap-2 rounded-lg px-3.5 text-sm"
+        >
+          <RefreshCw className="size-4" />
+          Trocar sinal
+        </button>
+      )}
+      <span className="basis-full sm:hidden" />
+      <Step to={previous} back />
+      <Step to={following} />
+      <span className="flex-1" />
+      <button
+        type="button"
+        onClick={player.toggleCinema}
+        aria-pressed={player.cinema}
+        aria-label="Modo cinema"
+        title="Modo cinema (T)"
+        className={cn(tool, "hidden lg:flex")}
+      >
+        <Cinema className="size-4" />
+        <span className="tool-label">Cinema</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => void player.copyEmbed()}
+        aria-label="Copiar endereço do embed"
+        title="Copiar endereço do embed"
+        className={tool}
+      >
+        {player.copied === "embed" ? <Check className="size-4" /> : <Link2 className="size-4" />}
+        <span className="tool-label">{player.copied === "embed" ? "Copiado" : "Embed"}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => void player.share()}
+        aria-label="Compartilhar"
+        title="Compartilhar"
+        className={tool}
+      >
+        {player.copied === "share" ? <Check className="size-4" /> : <Share2 className="size-4" />}
+        <span className="tool-label">{player.copied === "share" ? "Copiado" : "Compartilhar"}</span>
+      </button>
+      <span role="status" className="sr-only">
+        {player.copied && "Endereço copiado"}
+      </span>
+    </div>
+  );
+}
+
+export function SignalHelp() {
+  return (
+    <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
+      O sinal não abriu? Alguns provedores bloqueiam streaming. Instale o app gratuito{" "}
+      <a
+        href="https://one.one.one.one/"
+        target="_blank"
+        rel="noreferrer"
+        className="text-foreground underline underline-offset-[3px]"
+      >
+        1.1.1.1 da Cloudflare
+      </a>
+      , ative e recarregue a página.
+    </p>
   );
 }
