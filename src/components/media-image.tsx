@@ -83,7 +83,7 @@ export function MediaImage({
           }}
           onError={showNext}
           className={cn(
-            "h-full w-full object-contain",
+            "h-full w-full object-contain transition-opacity duration-300 ease-out",
             status !== "ready" && "opacity-0",
             imgClassName,
           )}
