@@ -121,7 +121,7 @@ const CLUBS: ReadonlyArray<[string, number]> = [
   ["ferencvarosi", 6],
   ["lech poznan", 6],
 ];
-function fold(value: string): string {
+export function fold(value: string): string {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
