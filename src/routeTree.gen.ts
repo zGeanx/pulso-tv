@@ -10,15 +10,20 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as WatchRouteImport } from './routes/_watch'
 import { Route as AgendaRouteImport } from './routes/agenda'
 import { Route as CanaisRouteImport } from './routes/canais'
 import { Route as DisneyRouteImport } from './routes/disney'
-import { Route as CanalChannelIdRouteImport } from './routes/canal.$channelId'
-import { Route as EventoEventIdRouteImport } from './routes/evento.$eventId'
+import { Route as WatchCanalChannelIdRouteImport } from './routes/_watch.canal.$channelId'
+import { Route as WatchEventoEventIdRouteImport } from './routes/_watch.evento.$eventId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WatchRoute = WatchRouteImport.update({
+  id: '/_watch',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AgendaRoute = AgendaRouteImport.update({
@@ -36,15 +41,15 @@ const DisneyRoute = DisneyRouteImport.update({
   path: '/disney',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CanalChannelIdRoute = CanalChannelIdRouteImport.update({
+const WatchCanalChannelIdRoute = WatchCanalChannelIdRouteImport.update({
   id: '/canal/$channelId',
   path: '/canal/$channelId',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => WatchRoute,
 } as any)
-const EventoEventIdRoute = EventoEventIdRouteImport.update({
+const WatchEventoEventIdRoute = WatchEventoEventIdRouteImport.update({
   id: '/evento/$eventId',
   path: '/evento/$eventId',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => WatchRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -52,25 +57,26 @@ export interface FileRoutesByFullPath {
   '/agenda': typeof AgendaRoute
   '/canais': typeof CanaisRoute
   '/disney': typeof DisneyRoute
-  '/canal/$channelId': typeof CanalChannelIdRoute
-  '/evento/$eventId': typeof EventoEventIdRoute
+  '/canal/$channelId': typeof WatchCanalChannelIdRoute
+  '/evento/$eventId': typeof WatchEventoEventIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/agenda': typeof AgendaRoute
   '/canais': typeof CanaisRoute
   '/disney': typeof DisneyRoute
-  '/canal/$channelId': typeof CanalChannelIdRoute
-  '/evento/$eventId': typeof EventoEventIdRoute
+  '/canal/$channelId': typeof WatchCanalChannelIdRoute
+  '/evento/$eventId': typeof WatchEventoEventIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_watch': typeof WatchRouteWithChildren
   '/agenda': typeof AgendaRoute
   '/canais': typeof CanaisRoute
   '/disney': typeof DisneyRoute
-  '/canal/$channelId': typeof CanalChannelIdRoute
-  '/evento/$eventId': typeof EventoEventIdRoute
+  '/_watch/canal/$channelId': typeof WatchCanalChannelIdRoute
+  '/_watch/evento/$eventId': typeof WatchEventoEventIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -92,20 +98,20 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/_watch'
     | '/agenda'
     | '/canais'
     | '/disney'
-    | '/canal/$channelId'
-    | '/evento/$eventId'
+    | '/_watch/canal/$channelId'
+    | '/_watch/evento/$eventId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  WatchRoute: typeof WatchRouteWithChildren
   AgendaRoute: typeof AgendaRoute
   CanaisRoute: typeof CanaisRoute
   DisneyRoute: typeof DisneyRoute
-  CanalChannelIdRoute: typeof CanalChannelIdRoute
-  EventoEventIdRoute: typeof EventoEventIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -115,6 +121,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_watch': {
+      id: '/_watch'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof WatchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/agenda': {
@@ -138,30 +151,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DisneyRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/canal/$channelId': {
-      id: '/canal/$channelId'
+    '/_watch/canal/$channelId': {
+      id: '/_watch/canal/$channelId'
       path: '/canal/$channelId'
       fullPath: '/canal/$channelId'
-      preLoaderRoute: typeof CanalChannelIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof WatchCanalChannelIdRouteImport
+      parentRoute: typeof WatchRoute
     }
-    '/evento/$eventId': {
-      id: '/evento/$eventId'
+    '/_watch/evento/$eventId': {
+      id: '/_watch/evento/$eventId'
       path: '/evento/$eventId'
       fullPath: '/evento/$eventId'
-      preLoaderRoute: typeof EventoEventIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof WatchEventoEventIdRouteImport
+      parentRoute: typeof WatchRoute
     }
   }
 }
 
+interface WatchRouteChildren {
+  WatchCanalChannelIdRoute: typeof WatchCanalChannelIdRoute
+  WatchEventoEventIdRoute: typeof WatchEventoEventIdRoute
+}
+
+const WatchRouteChildren: WatchRouteChildren = {
+  WatchCanalChannelIdRoute: WatchCanalChannelIdRoute,
+  WatchEventoEventIdRoute: WatchEventoEventIdRoute,
+}
+
+const WatchRouteWithChildren = WatchRoute._addFileChildren(WatchRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  WatchRoute: WatchRouteWithChildren,
   AgendaRoute: AgendaRoute,
   CanaisRoute: CanaisRoute,
   DisneyRoute: DisneyRoute,
-  CanalChannelIdRoute: CanalChannelIdRoute,
-  EventoEventIdRoute: EventoEventIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
