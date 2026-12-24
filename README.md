@@ -1,25 +1,29 @@
 # Pulso TV
 
 Site para assistir canais, a programação do momento e jogos ao vivo. A grade não
-é hospedada aqui: o navegador incorpora players de terceiros. Não há conta,
-banco de dados nem anúncios.
+é hospedada aqui: o navegador incorpora players de terceiros. Não há conta
+nem banco de dados. Os anúncios são do Monetag.
 
 ## Páginas
 
-| Rota                | O que mostra                                                                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                 | Destaque, quatro jogos da agenda, o que está no ar, categorias, programação atual e canais de esporte                                                      |
-| `/canais`           | Grade completa, filtro por categoria e busca por canal ou programa. A lista carrega de 24 em 24                                                            |
-| `/agenda`           | Jogos em quatro abas: todos, ao vivo, próximos e encerrados. Cada aba mostra a contagem. A busca olha time, campeonato e esporte, e a lista separa os dias |
-| `/disney`           | Aviso de manutenção. A grade Disney+ não entra no site                                                                                                     |
-| `/canal/$channelId` | Player do canal, programa atual, jogos daquele sinal e canais da mesma categoria. ESPN não inclui ESPN 2 nem ESPN 4                                        |
-| `/evento/$eventId`  | Player do jogo, horário, status, contagem até o apito, canais que estão passando a partida e outros jogos                                                  |
+| Rota                | O que mostra                                                                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                 | Palco com até cinco jogos (ao vivo primeiro), cartazes do próximo dia com jogo, canais de esporte por marca, dias seguintes e categorias                         |
+| `/canais`           | Canais agrupados por marca, com filtro por categoria e busca. Marca numerada (ESPN, ESPN 2...) vira um cartão com uma tecla por canal. Carrega 24 marcas por vez |
+| `/agenda`           | Jogos em quatro abas: todos, ao vivo, próximos e encerrados, com a contagem de cada uma. A busca olha time, campeonato e esporte, e a lista separa os dias       |
+| `/canal/$channelId` | Player do canal, programa atual e próximo, jogos daquele sinal e a lista de jogos e canais ao lado                                                               |
+| `/evento/$eventId`  | Player do jogo, situação ou contagem até o apito, canais que estão passando a partida e a mesma lista ao lado                                                    |
+| `/disney`           | Aviso de manutenção, com link no rodapé. A grade Disney+ não entra no site                                                                                       |
 
-O destaque da home prefere um jogo com player e o horário mais próximo: primeiro o que está ao vivo, depois o que ainda vai começar. Sem jogo, usa um canal com player. O rótulo usa o dia real: Hoje, Amanhã ou a data.
+As cores do palco, dos cartazes e do fundo do player vêm dos escudos dos dois times (`src/lib/team-colors.ts`). Se as duas forem parecidas, o visitante usa a segunda cor.
 
-O cabeçalho tem busca global a partir de dois caracteres (canais, programas, times e eventos) e um botão de tema. O tema escuro é o padrão; o claro fica em `localStorage` na chave `pulso-theme` e é aplicado antes da página pintar.
+A home só diz que não há jogos depois que as duas fontes respondem. Se uma falhar e não houver jogo na lista, ela avisa que a agenda não carregou. Sem jogos, os canais de esporte no ar assumem o palco.
 
-Canais sem programa atual e a CazéTV ficam de fora das listas da home. Quando há esporte, ESPN, SporTV, Premiere e Combate aparecem primeiro.
+"Ao vivo" em vermelho é só para jogo. Canal usa "No ar", e programa que a grade marca como "VT" aparece como reprise. As fontes não trazem placar.
+
+`/canal` e `/evento` dividem o layout `src/routes/_watch.tsx`: a lista não desmonta ao trocar o que está passando, então aba, filtro e rolagem continuam onde estavam. No celular o vídeo fica preso no topo e a lista rola embaixo.
+
+A busca global abre pelo cabeçalho, pela barra do celular, com `/` ou `Ctrl+K`. Ela procura no catálogo já carregado, a partir de dois caracteres, sem diferenciar acento ou espaço. O tema escuro é o padrão; o claro fica em `localStorage` na chave `pulso-theme` e é aplicado antes da página pintar.
 
 ## Catálogo
 
@@ -40,13 +44,17 @@ A mescla fica em `src/lib/merge-catalog.ts`:
 - Na segunda fonte, `live` e `finished` explícitos valem. Nos outros casos o jogo fica ao vivo do apito até cerca de 2h15 depois, e encerrado em seguida. Um jogo da primeira fonte que ainda está como futuro pode passar a ao vivo quando a segunda já o trata assim.
 - A categoria sai da competição e do título: Futsal, Basquete, Vôlei, Tênis, MMA ou F1. O padrão continua Futebol, e uma categoria já específica não é trocada.
 - Clube que está no mapa usa só aquele escudo. O arquivo do catálogo não entra nem como reserva, então um arquivo errado não aparece se a imagem certa falhar. Arquivo `teams/` da segunda fonte só entra quando é exatamente o escudo verificado daquele time: o nome do arquivo já veio com o clube errado. Sem escudo verificado, vale um logo externo do catálogo ou, para seleção, a bandeira. Se nada disso carrega, o componente mostra um círculo com as iniciais.
-- Pôster de banco de imagens, logo ou thumbnail de canal e placeholder `data:` viram ausência de foto. Sem foto real, o card usa uma capa gerada com os dois escudos. Foto real fora de 16:9 fica sobre uma cópia desfocada da própria imagem.
+- Pôster de banco de imagens, logo ou thumbnail de canal e placeholder `data:` viram ausência de foto. O site desenha a capa do jogo com as cores e os escudos, então pôster do catálogo não aparece nos cartões.
 
 Canais são revalidados a cada 5 minutos. A agenda atualiza a cada 30 segundos com jogo ao vivo, a cada 60 segundos se algum começa nos próximos 30 minutos, e a cada 5 minutos no resto do tempo. Categorias ficam em cache por 10 minutos.
 
 ## Player
 
-`WatchPlayer` mostra um iframe 16:9. O seletor lista cada sinal como canal e qualidade, omite qualidade vazia e aplica a política `allow` do catálogo, junto com autoplay, tela cheia e picture-in-picture. Dá para copiar a URL do embed ou compartilhar a página.
+`usePlayer` guarda o sinal escolhido, o modo cinema (tecla `T`), copiar o endereço do embed e compartilhar a página. O seletor numera os sinais e mostra só canal e qualidade; "Trocar sinal" passa para o próximo. O iframe aplica a política `allow` do catálogo, junto com autoplay, tela cheia e picture-in-picture.
+
+## Anúncios
+
+`src/lib/ads.ts` carrega a MultiTag do Monetag depois da hidratação e limita as abas: depois de uma, a próxima só pode abrir passados 8 minutos no celular ou 4 no desktop (`PAUSE_MINUTES`). A contagem fica em `localStorage` na chave `pulso-ad-last` e vale entre páginas. O limite cobre as abas abertas por toque no site; os players incorporados têm anúncios próprios, fora do nosso controle. Se um bloqueador impedir a MultiTag, `src/components/ads-notice.tsx` mostra um aviso com botão de fechar: só no computador, fora das páginas de vídeo e no máximo uma vez a cada 7 dias (chave `pulso-adblock-notice`). `public/sw.js` é o service worker de notificações do Monetag.
 
 ## Stack
 
@@ -88,13 +96,17 @@ npm run deploy:prod
 
 ```
 src/routes/            páginas e metadados
-src/components/        shell, cards, player, escudo, capa de jogo e tema
+src/components/        casca, palco, cartões, player, lista ao lado e busca
 src/hooks/use-api.ts   queries do catálogo mesclado
-src/lib/api.ts         cliente da grade e regras da home
+src/hooks/use-catalog.ts dados de cada página
+src/lib/guide.ts       programa no ar, marcas, busca e dias
+src/lib/colors.ts      cores dos times e dos canais
+src/lib/ads.ts         anúncios e limite de frequência
+src/lib/api.ts         cliente da grade e regras dos eventos
 src/lib/pulso-api.ts   cliente do catálogo de jogos
 src/lib/merge-catalog.ts
 src/lib/pulso-assets.ts
-src/lib/team-logos.ts
+src/lib/team-logos.ts  escudos; team-colors.ts e logo-tones.ts guardam cores e medidas
 src/server.ts          Worker: proxy, logos e página de erro
 scripts/               nome do Worker, upload, deploy e check:logos
 ```
