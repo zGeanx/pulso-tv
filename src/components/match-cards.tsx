@@ -22,7 +22,10 @@ export function MatchPoster({ event }: { event: ApiSportEvent }) {
       params={{ eventId: event.id }}
       className="press block w-[236px] lg:w-[268px]"
     >
-      <article className="poster night flex aspect-[4/5] flex-col justify-between p-4">
+      <article
+        data-morph=""
+        className="poster night flex aspect-[4/5] flex-col justify-between p-4"
+      >
         <Lit event={event} />
         <div className="shade" />
         <div className="flex items-start justify-between gap-2 text-[13px] font-medium">
@@ -77,7 +80,10 @@ export function MatchRow({ event, showDay }: { event: ApiSportEvent; showDay?: b
           </span>
         )}
       </span>
-      <span className="relative flex h-[60px] w-[104px] shrink-0 items-center justify-around overflow-hidden rounded-lg sm:w-[120px]">
+      <span
+        data-morph=""
+        className="relative flex h-[60px] w-[104px] shrink-0 items-center justify-around overflow-hidden rounded-lg sm:w-[120px]"
+      >
         <Lit event={event} />
         {event.teams && (
           <>
