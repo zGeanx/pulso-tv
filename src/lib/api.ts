@@ -1,4 +1,3 @@
-import { fameScore, headlineEvents } from "@/lib/agenda-rank";
 export const REIDOS_ORIGIN = "https://api.reidoscanais.im";
 const REIDOS_PROXY_PREFIX = "/api/reidos";
 const REIDOS_TIMEOUT_MS = 3500;
@@ -81,21 +80,10 @@ export interface ApiCategory {
   id: number;
   name: string;
 }
-export interface ApiSearchResult {
-  channels: ApiChannel[];
-  events: ApiSportEvent[];
-}
 interface ApiListResponse<T> {
   success: boolean;
   data: T[];
   total?: number;
-}
-interface ApiSearchResponse {
-  success: boolean;
-  data: {
-    channels: ApiChannel[];
-    events: ApiSportEvent[];
-  };
 }
 interface ApiItemResponse<T> {
   success: boolean;
@@ -205,29 +193,6 @@ export async function fetchSports(params: SportsParams = {}): Promise<ApiSportEv
     return [safe];
   });
 }
-export async function fetchSearch(q: string): Promise<ApiSearchResult> {
-  const res = await apiFetch<ApiSearchResponse>(`/search?q=${encodeURIComponent(q)}`);
-  const channels = Array.isArray(res.data?.channels) ? res.data.channels : [];
-  const events = Array.isArray(res.data?.events) ? res.data.events : [];
-  return {
-    channels: channels.flatMap((channel) => {
-      const safe = sanitizeChannel(channel);
-      return safe ? [safe] : [];
-    }),
-    events: events.flatMap((event) => {
-      const safe = sanitizeEvent(event);
-      if (!safe || isDisneyOnlyEvent(safe)) return [];
-      return [safe];
-    }),
-  };
-}
-export const SPORT_STATUS_LABEL = {
-  live: "Ao vivo agora",
-  upcoming: "Hoje & Próximos",
-  finished: "Encerrados",
-} as const satisfies Record<ApiSportStatus, string>;
-export type SportStatusLabel = (typeof SPORT_STATUS_LABEL)[ApiSportStatus];
-export const ALL_SPORT_STATUS_LABELS = Object.values(SPORT_STATUS_LABEL) as SportStatusLabel[];
 const SAO_PAULO_TZ = "America/Sao_Paulo";
 const SAO_PAULO_OFFSET_MS = -3 * 60 * 60 * 1000;
 function formatClock(unixSeconds: number): string {
@@ -338,25 +303,6 @@ export function eventChannelNames(event: Pick<ApiSportEvent, "embeds">): string[
   }
   return names;
 }
-export function formatEpgRange(entry: Pick<ApiEpgEntry, "start_time" | "end_time">): string {
-  if (!entry.start_time || !entry.end_time) return "";
-  return `${formatClock(entry.start_time)} – ${formatClock(entry.end_time)}`;
-}
-export function epgProgress(entry: Pick<ApiEpgEntry, "start_time" | "end_time">): number {
-  const span = entry.end_time - entry.start_time;
-  if (!Number.isFinite(span) || span <= 0) return 0;
-  const now = Date.now() / 1000;
-  return Math.min(1, Math.max(0, (now - entry.start_time) / span));
-}
-export function filterChannels(channels: ApiChannel[], query: string): ApiChannel[] {
-  const q = query.trim().toLocaleLowerCase("pt-BR");
-  if (!q) return channels;
-  return channels.filter((ch) =>
-    `${ch.name} ${ch.category} ${ch.epg?.current?.title ?? ""} ${ch.epg?.next?.title ?? ""}`
-      .toLocaleLowerCase("pt-BR")
-      .includes(q),
-  );
-}
 function logoKey(url: string): string {
   return (url.split("?")[0] ?? url).trim();
 }
@@ -428,18 +374,6 @@ export function pickLiveNow(channels: ApiChannel[], count = 3): ApiChannel[] {
   if (sports.length > 0) return pickUnique(sports, count, false);
   return pickUnique(sortSportsFirst(samplePool(channels)), count, false);
 }
-function playablePool(channels: ApiChannel[]): ApiChannel[] {
-  return channels.filter((channel) => !isCazeTv(channel) && isPlayableChannel(channel));
-}
-export function pickFeaturedChannels(channels: ApiChannel[], count = 4): ApiChannel[] {
-  const sports = sortSportsFirst(samplePool(channels).filter((ch) => ch.category === "Esportes"));
-  const picked = pickUnique(sports, count, false);
-  if (picked.length >= count) return picked;
-  const rest = sortSportsFirst(
-    playablePool(channels).filter((channel) => !picked.some((item) => item.id === channel.id)),
-  );
-  return [...picked, ...pickUnique(rest, count - picked.length, false)];
-}
 export function sortEvents(events: ApiSportEvent[]): ApiSportEvent[] {
   const now = Date.now() / 1000;
   return [...events].sort((a, b) => {
@@ -452,49 +386,6 @@ export function sortEvents(events: ApiSportEvent[]): ApiSportEvent[] {
     }
     return a.start_timestamp - b.start_timestamp;
   });
-}
-export function pickFeaturedEvents(events: ApiSportEvent[], count = 4): ApiSportEvent[] {
-  const now = Date.now() / 1000;
-  const ranked = headlineEvents(events).filter((event) => !isEventFinished(event, now));
-  if (ranked.length <= count) return ranked;
-  const live = ranked.filter((event) => getEventEffectiveStatus(event, now) === "live");
-  const upcoming = ranked
-    .filter((event) => getEventEffectiveStatus(event, now) !== "live")
-    .sort((a, b) => fameScore(b) - fameScore(a) || a.start_timestamp - b.start_timestamp);
-  const picked: ApiSportEvent[] = [];
-  const seenIds = new Set<string>();
-  const slotCounts = new Map<string, number>();
-  const slotKey = (event: ApiSportEvent) =>
-    `${(event.competition ?? "").toLocaleLowerCase("pt-BR")}|${event.start_timestamp}`;
-  const takeFrom = (pool: ApiSportEvent[], limit: number, maxPerSlot: number) => {
-    for (const event of pool) {
-      if (picked.length >= limit) break;
-      if (seenIds.has(event.id)) continue;
-      const key = slotKey(event);
-      const used = slotCounts.get(key) ?? 0;
-      if (used >= maxPerSlot) continue;
-      seenIds.add(event.id);
-      slotCounts.set(key, used + 1);
-      picked.push(event);
-    }
-  };
-  if (live.length > 0 && upcoming.length > 0) {
-    const liveQuota = Math.min(live.length, Math.ceil(count / 2));
-    takeFrom(live, liveQuota, 2);
-    takeFrom(upcoming, count, 2);
-  }
-  takeFrom(ranked, count, 2);
-  takeFrom(ranked, count, Number.POSITIVE_INFINITY);
-  return picked;
-}
-export function pickScheduleChannels(channels: ApiChannel[], count = 6): ApiChannel[] {
-  const sports = sortSportsFirst(samplePool(channels).filter((ch) => ch.category === "Esportes"));
-  const first = pickUnique(sports, count, false);
-  if (first.length >= count) return first;
-  const rest = sortSportsFirst(
-    playablePool(channels).filter((channel) => !first.some((item) => item.id === channel.id)),
-  );
-  return [...first, ...pickUnique(rest, count - first.length, false)];
 }
 function sameProgramTitle(eventTitle: string, guideTitle: string): boolean {
   const fold = (value: string) =>
@@ -568,15 +459,6 @@ export function eventsForChannel(channel: ApiChannel, events: ApiSportEvent[]): 
       ),
   );
 }
-export function pickRelatedEvents(
-  events: ApiSportEvent[],
-  current: ApiSportEvent,
-  count = 6,
-): ApiSportEvent[] {
-  return sortEvents(
-    events.filter((event) => event.id !== current.id && !isEventFinished(event)),
-  ).slice(0, count);
-}
 const SLUG_ACRONYMS = new Set(["espn", "ufc", "nba", "hbo", "nfl", "mlb", "nhl", "f1"]);
 const SLUG_MINOR = new Set(["de", "da", "do", "das", "dos", "e", "em", "no", "na"]);
 export function labelFromSlug(slug: string): string {
@@ -648,16 +530,4 @@ export function channelsForEvent(event: ApiSportEvent, channels: ApiChannel[]): 
     if (channel && !matched.some((item) => item.id === channel.id)) matched.push(channel);
   }
   return matched;
-}
-export function pickRelatedChannels(
-  channels: ApiChannel[],
-  current: ApiChannel,
-  count = 6,
-): ApiChannel[] {
-  return channels
-    .filter(
-      (channel) =>
-        channel.id !== current.id && channel.category === current.category && !isCazeTv(channel),
-    )
-    .slice(0, count);
 }
