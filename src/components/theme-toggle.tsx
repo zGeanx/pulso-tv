@@ -1,27 +1,29 @@
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { applyTheme, readDocumentTheme, type Theme } from "@/lib/theme";
-export function ThemeToggle() {
+import { applyTheme, readDocumentTheme, syncBarColor, type Theme } from "@/lib/theme";
+
+export function ThemeToggle({ className }: { className?: string }) {
   const [theme, setTheme] = useState<Theme>("dark");
   useEffect(() => {
-    setTheme(readDocumentTheme());
+    const saved = readDocumentTheme();
+    setTheme(saved);
+    syncBarColor(saved);
   }, []);
-  const isLight = theme === "light";
+  const next: Theme = theme === "light" ? "dark" : "light";
+  const label = next === "light" ? "Usar tema claro" : "Usar tema escuro";
+  const Icon = next === "light" ? Sun : Moon;
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="h-11 w-11"
+    <button
+      type="button"
       onClick={() => {
-        const next = isLight ? "dark" : "light";
         setTheme(next);
         applyTheme(next);
       }}
-      aria-label={isLight ? "Ativar modo escuro" : "Ativar modo claro"}
-      title={isLight ? "Modo escuro" : "Modo claro"}
+      aria-label={label}
+      title={label}
+      className={className}
     >
-      {isLight ? <Moon /> : <Sun />}
-    </Button>
+      <Icon className="size-5" />
+    </button>
   );
 }
