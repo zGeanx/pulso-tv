@@ -171,6 +171,7 @@ export function PlayerTools({
   following: Neighbor | undefined;
 }) {
   const Cinema = player.cinema ? Minimize2 : Maximize2;
+  const [turns, setTurns] = useState(0);
   return (
     <div className="watch-tools flex flex-wrap items-center gap-2 px-4 lg:px-0">
       {player.sources.length > 0 && (
@@ -190,10 +191,16 @@ export function PlayerTools({
       {player.sources.length > 1 && (
         <button
           type="button"
-          onClick={player.nextSource}
+          onClick={() => {
+            setTurns((value) => value + 1);
+            player.nextSource();
+          }}
           className="btn btn-primary press h-11 gap-2 rounded-lg px-3.5 text-sm"
         >
-          <RefreshCw className="size-4" />
+          <RefreshCw
+            className="size-4 transition-transform duration-400 ease-out"
+            style={{ transform: `rotate(${turns * 180}deg)` }}
+          />
           Trocar sinal
         </button>
       )}
@@ -219,7 +226,11 @@ export function PlayerTools({
         title="Copiar endereço do embed"
         className={tool}
       >
-        {player.copied === "embed" ? <Check className="size-4" /> : <Link2 className="size-4" />}
+        {player.copied === "embed" ? (
+          <Check className="pop size-4" />
+        ) : (
+          <Link2 className="size-4" />
+        )}
         <span className="tool-label">{player.copied === "embed" ? "Copiado" : "Embed"}</span>
       </button>
       <button
@@ -229,7 +240,11 @@ export function PlayerTools({
         title="Compartilhar"
         className={tool}
       >
-        {player.copied === "share" ? <Check className="size-4" /> : <Share2 className="size-4" />}
+        {player.copied === "share" ? (
+          <Check className="pop size-4" />
+        ) : (
+          <Share2 className="size-4" />
+        )}
         <span className="tool-label">{player.copied === "share" ? "Copiado" : "Compartilhar"}</span>
       </button>
       <span role="status" className="sr-only">
