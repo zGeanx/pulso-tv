@@ -70,8 +70,8 @@ function EventWatch({
         art={
           event.teams && (
             <span className="flex shrink-0 -space-x-2">
-              <TeamCrest team={event.teams.home} className="size-11 lg:size-16" />
-              <TeamCrest team={event.teams.away} className="size-11 lg:size-16" />
+              <TeamCrest team={event.teams.home} className="morph-home size-11 lg:size-16" />
+              <TeamCrest team={event.teams.away} className="morph-away size-11 lg:size-16" />
             </span>
           )
         }
@@ -123,11 +123,24 @@ function EventStatus({ event }: { event: ApiSportEvent }) {
   return (
     <>
       <p className="wide text-lg font-semibold leading-tight tabular-nums lg:text-2xl">
-        {countdown ?? when.time}
+        {countdown ? <Ticker text={countdown} /> : when.time}
       </p>
       <p className="text-[13px] text-secondary lg:text-sm">
         {countdown ? `começa às ${when.time}` : when.day}
       </p>
     </>
+  );
+}
+/** Só o dígito que muda se mexe. */
+function Ticker({ text }: { text: string }) {
+  return (
+    <span className="inline-flex" aria-label={text} role="timer">
+      {[...text].map((char, index) => (
+        // A posição conta do fim, para "10:00" virar "9:59" sem trocar tudo de lugar.
+        <span key={`${text.length - index}${char}`} className="tick" aria-hidden>
+          {char}
+        </span>
+      ))}
+    </span>
   );
 }
